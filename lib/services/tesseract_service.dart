@@ -36,18 +36,24 @@ class TesseractService {
     }
   }
 
-  /// Diagnosztika: milyen tessdata-jellegű fájlok vannak az app csomagjában.
+  /// Diagnosztika: milyen tessdata-jellegű fájlok vannak az app csomagjában, mi a
+  /// tessdata_config.json tartalma, és melyik nyelv érhető el.
   static Future<Map<String, dynamic>> assetInfo() async {
+    final out = <String, dynamic>{};
     try {
       final manifest = await AssetManifest.loadFromAssetBundle(rootBundle);
       final all = manifest.listAssets();
-      return {
-        'tessdata': all.where((a) => a.contains('tessdata')).toList(),
-        'assetCount': all.length,
-      };
+      out['tessdata'] = all.where((a) => a.contains('tessdata')).toList();
+      out['assetCount'] = all.length;
     } catch (e) {
-      return {'error': '$e'};
+      out['manifestError'] = '$e';
     }
+    try {
+      out['config'] = await rootBundle.loadString('assets/tessdata_config.json');
+    } catch (e) {
+      out['configError'] = '$e';
+    }
+    return out;
   }
 
   /// Felismerés egy képfájlon. A hibát nem nyeli el: a szöveg mellett visszaadja, hogy

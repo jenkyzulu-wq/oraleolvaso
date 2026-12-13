@@ -385,7 +385,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
           ? LocalOcrResult(agreedValue, 'live')
           : cropFile != null
               ? await LocalOcr.read(cropFile.path, meter,
-                  enhance: settings.enhanceOcr, tuning: settings.ocrTuning)
+                  enhance: settings.enhanceOcr,
+                  tuning: settings.ocrTuning,
+                  minValue: meter == null ? null : lastConfirmed(meter.id)?.value)
               : LocalOcr.digitsFrom(fullText, meter);
       final fixed =
           useAgreed ? (value: local.value, fix: null as String?) : await _applyLearned(meter, local.value);
@@ -505,7 +507,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     }
     if (meter == null) return LiveSample(null, null, '', sharpness: sharp, brightness: bright);
     final local = await LocalOcr.read(cropFile.path, meter,
-              enhance: settings.enhanceOcr, tuning: settings.ocrTuning);
+        enhance: settings.enhanceOcr,
+        tuning: settings.ocrTuning,
+        minValue: lastConfirmed(meter.id)?.value);
     final fixed = await _applyLearned(meter, local.value);
     return LiveSample(meter.id, fixed.value, local.raw,
         sharpness: sharp, brightness: bright, split: local.split);
@@ -521,7 +525,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       if (img != null) {
         final local =
             await LocalOcr.read(img.path, meter,
-                enhance: settings.enhanceOcr && r.imageIsCrop, tuning: settings.ocrTuning);
+                enhance: settings.enhanceOcr && r.imageIsCrop,
+                tuning: settings.ocrTuning,
+                minValue: lastConfirmed(meter.id, before: r.takenAt, excludeId: r.id)?.value);
         final fixed = await _applyLearned(meter, local.value);
         r.localValue = fixed.value;
         r.localRaw = local.raw;

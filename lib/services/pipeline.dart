@@ -229,6 +229,25 @@ Uint8List runPipelineSync(PipeArgs a) {
   return Uint8List.fromList(img.encodePng(b.toImage()));
 }
 
+/// Egy módszer által talált határjelölt.
+class SplitCand {
+  /// A határ helye a szélesség arányában.
+  final double frac;
+
+  /// A módszer neve (naplóhoz).
+  final String method;
+
+  /// Megbízhatóság (0..1).
+  final double strength;
+  const SplitCand(this.frac, this.method, this.strength);
+
+  Map<String, dynamic> toJson() => {
+        'frac': double.parse(frac.toStringAsFixed(4)),
+        'method': method,
+        'strength': double.parse(strength.toStringAsFixed(3)),
+      };
+}
+
 /// A fekete és a piros számjegyek közti határ keresése.
 class SplitResult {
   /// A határ helye a szélesség arányában.
@@ -239,7 +258,13 @@ class SplitResult {
 
   /// A legjobb jelölt "piros-különbsége" (0..1), a megbízhatóság jele.
   final double strength;
-  const SplitResult(this.frac, this.source, this.strength);
+
+  /// Az egyes módszerek jelöltjei (a végső [frac] mellett ezeket is érdemes kipróbálni).
+  final List<SplitCand> cands;
+
+  /// Az eredeti kép szélessége képpontban (a naplóhoz: "xxx px-nél").
+  final int width;
+  const SplitResult(this.frac, this.source, this.strength, {this.cands = const [], this.width = 0});
 }
 
 class SplitArgs {
@@ -249,45 +274,182 @@ class SplitArgs {
   const SplitArgs(this.bytes, this.intDigits, this.decDigits);
 }
 
-/// Megkeresi, hol kezdődik a piros tizedes számjegyek zónája: oszloponként méri a piros
-/// képpontok arányát, és azt a helyet választja, ahol a jobb oldal átlagosan a legpirosabb
-/// a bal oldalhoz képest. Ha nincs érdemi piros zóna, a számjegyek számából becsült arányt adja.
+/// Megkeresi, hol megy át a számlap háttere feketéből pirosba (a tizedes számjegyek kezdete).
+///
+/// Három, egymástól független módszert futtat az eredeti képen, és a jelöltek mediánját adja:
+///  1. lépcső: több vízszintes sávban, keskeny ablakkal keresi a pirosság ugrását;
+///  2. küszöb: az oszlopok átlagos pirosságának a piros zóna szintjének feléig emelkedése;
+///  3. többség: a "piros" képpontok oszloparányára illesztett kétszintes (fekete / piros) modell.
+/// Ha egyik sem talál érdemi piros zónát, a számjegyek számából becsült arányt adja.
 SplitResult detectSplitSync(SplitArgs a) {
   final total = max(1, a.intDigits + a.decDigits);
   final prior = (a.intDigits / total).clamp(0.05, 0.95).toDouble();
   var im = img.decodeImage(a.bytes);
   if (im == null || a.decDigits <= 0) return SplitResult(prior, 'prior', 0);
+  final origW = im.width;
   if (im.width > 600) im = img.copyResize(im, width: 600, interpolation: img.Interpolation.average);
   final w = im.width, h = im.height;
-  final red = List<double>.filled(w, 0);
+  final win = max(5, (w * 0.05).round());
+  final lo = max(win + 1, ((prior - 0.3) * w).round());
+  final hi = min(w - win - 1, ((prior + 0.3) * w).round());
+  SplitResult fallback() => SplitResult(prior, 'prior', 0, width: origW, cands: [SplitCand(prior, 'becslés', 0)]);
+  if (hi <= lo) return fallback();
+
+  // képpontonkénti pirosság és "piros-e" maszk
+  final rd = List<double>.filled(w * h, 0);
+  final mask = List<bool>.filled(w * h, false);
+  for (var y = 0; y < h; y++) {
+    for (var x = 0; x < w; x++) {
+      final px = im.getPixel(x, y);
+      final r = px.r.toInt(), g = px.g.toInt(), b = px.b.toInt();
+      rd[y * w + x] = max(0, r - max(g, b)).toDouble();
+      mask[y * w + x] = r > 70 && r > g * 1.5 && r > b * 1.5;
+    }
+  }
+
+  final cands = <SplitCand>[];
+
+  // 1. lépcső több sávban
+  {
+    const bands = 9;
+    final y0 = (h * 0.08).round(), y1 = (h * 0.92).round();
+    final bh = max(1, (y1 - y0) ~/ bands);
+    final found = <({double x, double s})>[];
+    for (var bnd = 0; bnd < bands; bnd++) {
+      final ya = y0 + bnd * bh, yb = min(h, ya + bh);
+      if (yb <= ya) continue;
+      final pre = List<double>.filled(w + 1, 0);
+      for (var x = 0; x < w; x++) {
+        var sum = 0.0;
+        for (var y = ya; y < yb; y++) {
+          sum += rd[y * w + x];
+        }
+        pre[x + 1] = pre[x] + sum / (yb - ya);
+      }
+      double mean(int from, int to) => (pre[to] - pre[from]) / (to - from);
+      var best = 0.0;
+      final sc = List<double>.filled(w, 0);
+      for (var x = lo; x <= hi; x++) {
+        sc[x] = mean(x, x + win) - mean(x - win, x);
+        if (sc[x] > best) best = sc[x];
+      }
+      if (best / 255 < 0.05) continue;
+      for (var x = lo; x <= hi; x++) {
+        if (sc[x] >= best * 0.9) {
+          found.add((x: x.toDouble(), s: best / 255));
+          break;
+        }
+      }
+    }
+    if (found.isNotEmpty) {
+      final maxS = found.map((c) => c.s).reduce(max);
+      final good = found.where((c) => c.s >= maxS * 0.4).toList()..sort((p, q) => p.x.compareTo(q.x));
+      final sumW = good.fold<double>(0, (t, c) => t + c.s);
+      var acc = 0.0, xm = good.last.x;
+      for (final c in good) {
+        acc += c.s;
+        if (acc >= sumW / 2) {
+          xm = c.x;
+          break;
+        }
+      }
+      cands.add(SplitCand(xm / w, 'lépcső (${good.length} sáv)', sumW / good.length));
+    }
+  }
+
+  // oszlopprofilok az egész magasságon
+  final colRd = List<double>.filled(w, 0), colMask = List<double>.filled(w, 0);
   for (var x = 0; x < w; x++) {
-    var n = 0;
+    var sr = 0.0, sm = 0;
     for (var y = 0; y < h; y++) {
-      final p = im.getPixel(x, y);
-      final r = p.r.toInt(), g = p.g.toInt(), b = p.b.toInt();
-      if (r > 90 && r - max(g, b) > 45) n++;
+      sr += rd[y * w + x];
+      if (mask[y * w + x]) sm++;
     }
-    red[x] = n / h;
+    colRd[x] = sr / h;
+    colMask[x] = sm / h;
   }
-  final pre = List<double>.filled(w + 1, 0);
-  for (var x = 0; x < w; x++) {
-    pre[x + 1] = pre[x] + red[x];
+  List<double> smooth(List<double> v, int k) {
+    final out = List<double>.filled(v.length, 0);
+    for (var i = 0; i < v.length; i++) {
+      var s = 0.0, n = 0;
+      for (var j = max(0, i - k); j <= min(v.length - 1, i + k); j++) {
+        s += v[j];
+        n++;
+      }
+      out[i] = s / n;
+    }
+    return out;
   }
-  final lo = max(2, ((prior - 0.2) * w).round());
-  final hi = min(w - 2, ((prior + 0.2) * w).round());
-  var bestX = -1;
-  var bestScore = 0.0;
-  for (var x = lo; x <= hi; x++) {
-    final left = pre[x] / x;
-    final right = (pre[w] - pre[x]) / (w - x);
-    final score = right - left;
-    if (score > bestScore) {
-      bestScore = score;
-      bestX = x;
+
+  // 2. küszöb: a piros zóna szintjének feléig emelkedik az oszlop-pirosság
+  {
+    final sm = smooth(colRd, max(1, w ~/ 150));
+    final sorted = [...sm]..sort();
+    final level = sorted[(sorted.length * 0.9).floor().clamp(0, sorted.length - 1).toInt()];
+    if (level >= 12) {
+      for (var x = lo; x <= hi; x++) {
+        if (sm[x] >= level * 0.5) {
+          // marad is: a következő ablakban nem esik vissza 35% alá az átlag
+          var m = 0.0;
+          for (var j = x; j < min(w, x + win); j++) {
+            m += sm[j];
+          }
+          if (m / min(win, w - x) >= level * 0.35) {
+            cands.add(SplitCand(x / w, 'küszöb', (level / 255).clamp(0.0, 1.0).toDouble()));
+            break;
+          }
+        }
+      }
     }
   }
-  if (bestX < 0 || bestScore < 0.06) return SplitResult(prior, 'prior', bestScore);
-  return SplitResult(bestX / w, 'color', bestScore);
+
+  // 3. többség: kétszintes (fekete / piros) illesztés a piros-képpont arányra
+  {
+    final f = smooth(colMask, 1);
+    final mx = f.reduce(max);
+    if (mx >= 0.12) {
+      var xend = w - 1;
+      while (xend > 0 && f[xend] < mx * 0.3) {
+        xend--;
+      }
+      if (xend > lo + 4) {
+        final pre = List<double>.filled(xend + 2, 0), pre2 = List<double>.filled(xend + 2, 0);
+        for (var x = 0; x <= xend; x++) {
+          pre[x + 1] = pre[x] + f[x];
+          pre2[x + 1] = pre2[x] + f[x] * f[x];
+        }
+        double sse(int from, int to) {
+          final n = to - from;
+          if (n <= 0) return 0;
+          final s1 = pre[to] - pre[from], s2 = pre2[to] - pre2[from];
+          return s2 - s1 * s1 / n;
+        }
+
+        var bx = -1;
+        var bs = double.infinity;
+        for (var x = lo; x <= min(hi, xend - 3); x++) {
+          final ml = (pre[x] - pre[0]) / x;
+          final mr = (pre[xend + 1] - pre[x]) / (xend + 1 - x);
+          if (mr <= ml) continue;
+          final e = sse(0, x) + sse(x, xend + 1);
+          if (e < bs) {
+            bs = e;
+            bx = x;
+          }
+        }
+        if (bx >= 0) cands.add(SplitCand(bx / w, 'többség', mx.clamp(0.0, 1.0).toDouble()));
+      }
+    }
+  }
+
+  if (cands.isEmpty) return fallback();
+  final xs = [for (final c in cands) c.frac]..sort();
+  final med = xs[xs.length ~/ 2];
+  // a mediánhoz közeli jelöltek átlaga
+  final near = [for (final c in cands) if ((c.frac - med).abs() <= 0.03) c.frac];
+  final frac = near.reduce((p, q) => p + q) / near.length;
+  final strength = cands.fold<double>(0, (t, c) => t + c.strength) / cands.length;
+  return SplitResult(frac, 'color', strength, cands: cands, width: origW);
 }
 
 /// Előnézethez: a képet legfeljebb [maxWidth] képpont szélesre kicsinyíti (JPEG).

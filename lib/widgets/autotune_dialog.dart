@@ -73,6 +73,21 @@ class AutoTuneDialog extends StatelessWidget {
                     Text('Éppen próbált kép: ${session.lastLabel}',
                         maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
                   ],
+                  if (session.milestones.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Container(
+                      constraints: const BoxConstraints(maxHeight: 110),
+                      padding: const EdgeInsets.all(6),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(8),
+                        color: theme.colorScheme.secondaryContainer.withValues(alpha: 0.5),
+                      ),
+                      child: SingleChildScrollView(
+                        reverse: true,
+                        child: Text(session.milestones.join('\n'), style: theme.textTheme.bodySmall),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   Expanded(
                     child: lines.isEmpty

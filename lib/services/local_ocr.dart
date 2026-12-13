@@ -206,6 +206,16 @@ class LocalOcr {
     return out;
   }
 
+  /// A szétvágás jó, ha az egész rész a várt számjegyszámú (a bevezető 0 elveszhet), a tizedes
+  /// rész pedig pontosan annyi számjegyű, amennyi a tizedes helyek száma.
+  static bool _splitOk(String di, String dd, Meter m) =>
+      di.length >= max(1, m.intDigits - 1) && di.length <= m.intDigits && dd.length == m.decDigits;
+
+  static LocalOcrResult _atLeast(LocalOcrResult r, double? minValue) {
+    if (minValue == null || r.value == null) return r;
+    return r.value! >= minValue - 1e-9 ? r : LocalOcrResult(null, r.raw, split: r.split);
+  }
+
   static String digitsOnly(OcrText o) => o.text.replaceAll(RegExp(r'[^0-9]'), '');
 
   static OcrText _asText(String digits) =>
@@ -235,8 +245,14 @@ class LocalOcr {
   static Future<LocalOcrResult> read(String path, Meter? meter,
       {bool enhance = false,
       OcrTuning tuning = const OcrTuning(),
-      List<Map<String, dynamic>>? trace}) async {
-    if (!enhance || meter == null) return digitsFrom(await recognize(path), meter);
+      List<Map<String, dynamic>>? trace,
+
+      /// Az óra utolsó elfogadott értéke: ennél kisebb olvasatot nem fogadunk el.
+      double? minValue}) async {
+    if (!enhance || meter == null) {
+      final r = digitsFrom(await recognize(path), meter);
+      return _atLeast(r, minValue);
+    }
 
     void log(String part, List<EngineRun> runs) {
       if (trace == null) return;
@@ -276,18 +292,79 @@ class LocalOcr {
       } else {
         final bytes = await File(path).readAsBytes();
         if (tuning.splitOn && meter.decDigits > 0) {
-          var f = tuning.splitFrac;
-          if (tuning.splitMode == 'auto') {
-            f = (await compute(detectSplitSync, SplitArgs(bytes, meter.intDigits, meter.decDigits))).frac;
-          }
-          usedSplit = f;
           final decSteps = tuning.decSteps.isEmpty ? tuning.steps : tuning.decSteps;
-          final ip = await runPart(bytes, tuning.steps, 0, f, tuning, temps);
-          final dp = await runPart(bytes, decSteps, f, 1, tuning, temps);
-          log('egész (0–${f.toStringAsFixed(2)})', ip);
-          log('tizedes (${f.toStringAsFixed(2)}–1)', dp);
-          for (var k = 0; k < min(ip.length, dp.length); k++) {
-            voters.add(_asText(digitsOnly(ip[k].text) + digitsOnly(dp[k].text)));
+          // határjelöltek: automatikusan több módszerrel, kézi módban a megadott hely
+          var cands = <double>[tuning.splitFrac];
+          var width = 0;
+          if (tuning.splitMode == 'auto') {
+            final sr = await compute(detectSplitSync, SplitArgs(bytes, meter.intDigits, meter.decDigits));
+            width = sr.width;
+            cands = [sr.frac];
+            for (final c in sr.cands) {
+              if (cands.every((x) => (x - c.frac).abs() > 0.012)) cands.add(c.frac);
+            }
+            // a legjobb jelölt körüli kis eltolások is, ha az első próbák nem adnak 5+3 számjegyet
+            for (final d in const [-0.02, 0.02, -0.04, 0.04]) {
+              final f = sr.frac + d;
+              if (f > 0.05 && f < 0.95 && cands.every((x) => (x - f).abs() > 0.012)) cands.add(f);
+            }
+            if (cands.length > 6) cands = cands.sublist(0, 6);
+          }
+          List<EngineRun>? firstIp, firstDp;
+          double? firstF;
+          var chosen = false;
+          for (final f in cands) {
+            final ip = await runPart(bytes, tuning.steps, 0, f, tuning, temps);
+            final dp = await runPart(bytes, decSteps, f, 1, tuning, temps);
+            firstIp ??= ip;
+            firstDp ??= dp;
+            firstF ??= f;
+            final pairs = <OcrText>[];
+            var nInt = 0, nDec = 0;
+            for (var k = 0; k < min(ip.length, dp.length); k++) {
+              final di = digitsOnly(ip[k].text), dd = digitsOnly(dp[k].text);
+              nInt = di.length;
+              nDec = dd.length;
+              if (_splitOk(di, dd, meter)) {
+                pairs.add(_asText(di.padLeft(meter.intDigits, '0') + dd));
+              }
+            }
+            final ok = pairs.isNotEmpty;
+            trace?.add({
+              'part': 'szétvágás',
+              'frac': double.parse(f.toStringAsFixed(4)),
+              if (width > 0) 'px': (f * width).round(),
+              'intDigits': nInt,
+              'decDigits': nDec,
+              'expected': '${meter.intDigits},${meter.decDigits}',
+              'valid': ok,
+            });
+            if (ok) {
+              usedSplit = f;
+              log('egész (0–${f.toStringAsFixed(2)})', ip);
+              log('tizedes (${f.toStringAsFixed(2)}–1)', dp);
+              voters.addAll(pairs);
+              chosen = true;
+              break;
+            }
+          }
+          if (!chosen) {
+            // egyik határ sem adott a várt számjegyszámot: az első jelölt nyers olvasata marad,
+            // és a teljes sor olvasása is szavaz
+            usedSplit = firstF;
+            if (firstIp != null && firstDp != null) {
+              final ff = firstF ?? 0.5;
+              log('egész (0–${ff.toStringAsFixed(2)})', firstIp);
+              log('tizedes (${ff.toStringAsFixed(2)}–1)', firstDp);
+              for (var k = 0; k < min(firstIp.length, firstDp.length); k++) {
+                voters.add(_asText(digitsOnly(firstIp[k].text) + digitsOnly(firstDp[k].text)));
+              }
+            }
+            final whole = await runPart(bytes, tuning.steps, 0, 1, tuning, temps);
+            log('teljes (tartalék)', whole);
+            for (final r in whole) {
+              voters.add(r.text);
+            }
           }
         } else {
           final runs = await runPart(bytes, tuning.steps, 0, 1, tuning, temps);
@@ -297,7 +374,14 @@ class LocalOcr {
           }
         }
       }
-      final c = consensus([for (final t in voters) digitsFrom(t, meter)], meter);
+      var results = [for (final t in voters) digitsFrom(t, meter)];
+      if (minValue != null) {
+        final okOnes = [for (final r in results) if (r.value != null && r.value! >= minValue - 1e-9) r];
+        trace?.add({'part': 'monoton ellenőrzés', 'minValue': minValue, 'megmaradt': okOnes.length, 'összes': results.length});
+        results = okOnes;
+      }
+      if (results.isEmpty) return LocalOcrResult(null, '', split: usedSplit);
+      final c = consensus(results, meter);
       return LocalOcrResult(c.value, c.raw, split: usedSplit);
     } finally {
       for (final f in temps) {

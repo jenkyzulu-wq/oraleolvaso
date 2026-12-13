@@ -378,6 +378,38 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
         subject: 'Óraleolvasó OCR hangolás', text: 'OCR beállítások, mintakép, feldolgozott képek és naplók');
   }
 
+  /// Tesseract diagnosztika: mi van az app csomagjában, és egy próbafelismerés pontos hibaüzenete.
+  Future<void> _tessDiag() async {
+    setState(() => _busy = true);
+    final buf = StringBuffer();
+    try {
+      final info = await TesseractService.assetInfo();
+      buf.writeln('Csomagolt tessdata fájlok: ${info['tessdata'] ?? info['manifestError']}');
+      buf.writeln('tessdata_config.json: ${info['config'] ?? info['configError']}');
+      for (final l in TesseractService.langs) {
+        final has = await TesseractService.hasLang(l.id);
+        buf.writeln('\n${l.id}: ${has ? 'benne van az appban' : 'NINCS az appban'}');
+        if (has && _samplePath != null) {
+          final r = await TesseractService.recognize(_samplePath!, l.id, psm: 7);
+          buf.writeln('  próbafelismerés: ${r.error != null ? 'HIBA: ${r.error}' : '"${r.text.text}"'}');
+        }
+      }
+      if (_samplePath == null) buf.writeln('\n(Mintakép nélkül próbafelismerés nem fut.)');
+    } catch (e) {
+      buf.writeln('Hiba: $e');
+    }
+    if (!mounted) return;
+    setState(() => _busy = false);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Tesseract diagnosztika'),
+        content: SingleChildScrollView(child: SelectableText(buf.toString())),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Bezár'))],
+      ),
+    );
+  }
+
   Future<void> _apply() async {
     final app = context.read<AppState>();
     app.settings.ocrTuning = _t;
@@ -695,6 +727,7 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
       Wrap(spacing: 8, runSpacing: 8, children: [
         OutlinedButton(onPressed: _busy ? null : () => _set(const OcrTuning()), child: const Text('Alaphelyzet')),
         FilledButton.icon(onPressed: _busy ? null : _apply, icon: const Icon(Icons.check), label: const Text('Alkalmaz')),
+        OutlinedButton.icon(onPressed: _busy ? null : _tessDiag, icon: const Icon(Icons.bug_report_outlined), label: const Text('Tesseract diagnosztika')),
         FilledButton.tonalIcon(onPressed: _busy ? null : _share, icon: const Icon(Icons.ios_share), label: const Text('Megosztás (beállítás, kép, napló)')),
       ]),
     ];

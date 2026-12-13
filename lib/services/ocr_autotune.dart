@@ -84,10 +84,27 @@ class _Cfg {
   int psm;
   int wl; // fehérlista indexe
 
+  /// Azok a szűrők, amelyeknek már megvan a középértéke: ezeket nem állítjuk újra.
+  final Set<String> frozen;
+
   /// A legutóbbi kiértékelés pontszámai ehhez a beállításhoz.
   double score = -1, ml = 0, tess = 0;
 
-  _Cfg(this.v, this.off, this.channel, this.invert, this.binMode, this.tessLang, this.psm, this.wl);
+  _Cfg(this.v, this.off, this.channel, this.invert, this.binMode, this.tessLang, this.psm, this.wl,
+      [Set<String>? frozen])
+      : frozen = frozen ?? <String>{};
+
+  /// Kiindulás: csak a szürkeárnyalat-lépés, minden szűrő kikapcsolva.
+  factory _Cfg.base(String lang, int psm) => _Cfg(
+        {for (final e in _nums.entries) e.key: e.value.init},
+        {..._nums.keys},
+        'lum',
+        false,
+        0,
+        lang,
+        psm,
+        0,
+      );
 
   factory _Cfg.initial(String lang, int psm) => _Cfg(
         {for (final e in _nums.entries) e.key: e.value.init},
@@ -101,7 +118,7 @@ class _Cfg {
       );
 
   _Cfg copy() {
-    final c = _Cfg({...v}, {...off}, channel, invert, binMode, tessLang, psm, wl);
+    final c = _Cfg({...v}, {...off}, channel, invert, binMode, tessLang, psm, wl, {...frozen});
     c.score = score;
     c.ml = ml;
     c.tess = tess;
@@ -180,6 +197,10 @@ class AutoTuneSession extends ChangeNotifier {
 
   /// A legutóbb kipróbált feldolgozott kép (a felugró ablak tetején látszik).
   Uint8List? lastPng;
+
+  /// A főbb lépések szöveges naplója (szétvágás helye, számjegyszám, befagyasztott szűrők...).
+  final List<String> milestones = [];
+  int _imgW = 0;
   String lastLabel = '';
 
   /// Célszám a bővített kereséshez: ennyi különböző 100%-os beállításig keres tovább.
@@ -203,6 +224,12 @@ class AutoTuneSession extends ChangeNotifier {
       '${c.steps().map((e) => '${e.type}:${e.a}:${e.s}').join('|')}#${c.tessLang}#${c.psm}#${c.wl}';
 
   void stop() => _stop = true;
+
+  void _ms(String text) {
+    milestones.add(text);
+    notifyListeners();
+  }
+
 
   Future<void> startRun() => _task = _run();
   Future<void> startOptimize() => _task = _optimize();
@@ -416,90 +443,69 @@ class AutoTuneSession extends ChangeNotifier {
     };
   }
 
-  /// Egy számérték vonalkeresése: mindkét irányban lépked, amíg nem romlik; a legjobb
-  /// pontszámú értékek tartományának közepére áll be.
-  Future<void> _line(String reg, _Cfg cfg, String id, bool fine) async {
+  // ------------------------------------------------- szűrőnkénti keresés
+
+  static const _filters = ['scale', 'stretch', 'contrast', 'gamma', 'brightness', 'blur', 'pad', 'invert', 'bin'];
+
+  static String _fname(String id) => switch (id) {
+        'bin' => 'binarizálás',
+        'invert' => 'inverz',
+        _ => id,
+      };
+
+  static String _vlabel(String id, double v) => switch (id) {
+        'bin' => v < 0 ? 'Otsu' : 'fix küszöb ${_fmt(v)}',
+        'invert' => 'be',
+        _ => _fmt(v),
+      };
+
+  /// Egy szűrő kipróbálandó értékei (durva rács). A 'bin': -1 = Otsu, utána küszöbértékek.
+  static List<double> _vals(String id) {
+    if (id == 'invert') return [1];
+    if (id == 'bin') {
+      final t = _nums['threshold']!;
+      return [-1, for (var x = t.min; x <= t.max + _eps; x += t.coarse) x];
+    }
     final d = _nums[id]!;
-    if (cfg.off.contains(id)) return;
-    if (id == 'threshold' && cfg.binMode != 2) return;
-    final step = fine ? d.fine : d.coarse;
-    final base = cfg.score;
-    final cur = cfg.v[id]!;
-    final seen = <double, double>{cur: base};
-
-    Future<double> at(double x) async {
-      final old = cfg.v[id]!;
-      cfg.v[id] = x;
-      final e = await _eval(reg, cfg, '$id = ${_fmt(x)}');
-      cfg.v[id] = old;
-      return e.s;
-    }
-
-    for (final dir in [1, -1]) {
-      var x = cur;
-      var prev = base;
-      for (var i = 0; i < 6; i++) {
-        if (_cancelled || cfg.score >= 1 - _eps && base >= 1 - _eps) break;
-        x = _snap(x + dir * step, min(step, d.fine));
-        if (x < d.min - _eps || x > d.max + _eps) break;
-        if (seen.containsKey(x)) {
-          prev = seen[x]!;
-          continue;
-        }
-        final s = await at(x);
-        seen[x] = s;
-        if (s < prev - _eps) break; // romlik: ebbe az irányba nem megyünk tovább
-        prev = s;
-        if (s >= 1 - _eps) break;
-      }
-    }
-
-    var maxS = seen.values.reduce(max);
-    final ok = seen.entries.where((e) => e.value >= maxS - _eps).map((e) => e.key).toList()..sort();
-    var chosen = ok.first;
-    if (ok.length > 1) {
-      final mid = _snap((ok.first + ok.last) / 2, d.fine);
-      if (seen.containsKey(mid)) {
-        if (seen[mid]! >= maxS - _eps) chosen = mid;
-      } else if (!_cancelled) {
-        final s = await at(mid);
-        seen[mid] = s;
-        if (s >= maxS - _eps) {
-          chosen = mid;
-          if (s > maxS) maxS = s;
-        }
-      }
-      if (chosen != mid) {
-        chosen = ok.reduce((a, b) => (a - mid).abs() <= (b - mid).abs() ? a : b);
-      }
-    }
-    cfg.v[id] = chosen;
-    cfg.score = seen[chosen] ?? maxS;
-
-    // kikapcsolható lépés: ha nélküle nem rosszabb, kivesszük
-    var removed = false;
-    if (!fine && !_cancelled) {
-      if (d.identity) {
-        if ((chosen - d.init).abs() <= _eps) {
-          cfg.off.add(id); // a semleges érték nem csinál semmit
-          removed = true;
-        }
-      } else if (d.offValue != null && cur != d.offValue) {
-        cfg.off.add(id);
-        final e = await _eval(reg, cfg, '$id kikapcsolva');
-        if (e.s >= cfg.score - _eps) {
-          cfg.score = max(cfg.score, e.s);
-          removed = true;
-        } else {
-          cfg.off.remove(id);
-        }
-      }
-    }
-    _noteImpact(reg, id, seen.values, base, cfg.score, removed);
+    return [for (var x = d.min; x <= d.max + _eps; x += d.coarse) _snap(x, d.fine)];
   }
 
-  /// Lépcsőzetes keresés a határig, majd felezéssel pontosítva: a 100%-os tartomány széle.
-  Future<double> _extent(String reg, _Cfg cfg, String id, int dir) async {
+  static List<double> _sample(List<double> all, int n) {
+    if (all.length <= n) return all;
+    return [for (var i = 0; i < n; i++) all[(i * (all.length - 1) / (n - 1)).round()]];
+  }
+
+  static void _put(_Cfg c, String id, double v) {
+    switch (id) {
+      case 'invert':
+        c.invert = true;
+      case 'bin':
+        if (v < 0) {
+          c.binMode = 1;
+        } else {
+          c.binMode = 2;
+          c.v['threshold'] = v;
+          c.off.remove('threshold');
+        }
+      default:
+        c.off.remove(id);
+        c.v[id] = v;
+    }
+  }
+
+  static void _drop(_Cfg c, String id) {
+    switch (id) {
+      case 'invert':
+        c.invert = false;
+      case 'bin':
+        c.binMode = 0;
+      default:
+        c.off.add(id);
+    }
+  }
+
+  /// A 100%-os (vagy legjobb) tartomány széle egy irányban: durva lépésekkel, majd felezéssel.
+  Future<double> _edge(String reg, _Cfg cfg, String id, int dir, double target) async {
     final d = _nums[id]!;
     final cur = cfg.v[id]!;
     var lastOk = cur;
@@ -511,9 +517,9 @@ class AutoTuneSession extends ChangeNotifier {
       if (x < d.min - _eps || x > d.max + _eps) break;
       final old = cfg.v[id]!;
       cfg.v[id] = x;
-      final e = await _eval(reg, cfg, '$id = ${_fmt(x)} (tartomány)');
+      final e = await _eval(reg, cfg, '${_fname(id)} = ${_fmt(x)} (tartomány)');
       cfg.v[id] = old;
-      if (e.s >= 1 - _eps) {
+      if (e.s >= target - _eps) {
         lastOk = x;
       } else {
         firstBad = x;
@@ -528,9 +534,9 @@ class AutoTuneSession extends ChangeNotifier {
         if (mid == a || mid == b) break;
         final old = cfg.v[id]!;
         cfg.v[id] = mid;
-        final e = await _eval(reg, cfg, '$id = ${_fmt(mid)} (tartomány)');
+        final e = await _eval(reg, cfg, '${_fname(id)} = ${_fmt(mid)} (tartomány)');
         cfg.v[id] = old;
-        if (e.s >= 1 - _eps) {
+        if (e.s >= target - _eps) {
           a = mid;
         } else {
           b = mid;
@@ -541,40 +547,153 @@ class AutoTuneSession extends ChangeNotifier {
     return lastOk;
   }
 
-  Future<void> _center(String reg, _Cfg cfg) async {
-    phase = '100% elérve: a paraméterek tartományának közepe';
-    for (final id in _numOrder) {
-      if (_cancelled) return;
-      if (cfg.off.contains(id)) continue;
-      if (id == 'threshold' && cfg.binMode != 2) continue;
-      final d = _nums[id]!;
-      final lo = await _extent(reg, cfg, id, -1);
-      final hi = await _extent(reg, cfg, id, 1);
-      final mid = _snap((lo + hi) / 2, d.fine);
-      final old = cfg.v[id]!;
-      if ((mid - old).abs() > _eps) {
-        cfg.v[id] = mid;
-        final e = await _eval(reg, cfg, '$id = ${_fmt(mid)} (közép: ${_fmt(lo)}–${_fmt(hi)})');
-        if (e.s >= 1 - _eps) {
-          cfg.score = e.s;
-        } else {
-          cfg.v[id] = old;
-          cfg.score = 1;
-        }
-      }
-      final m = impacts.putIfAbsent(reg, () => {}).putIfAbsent(id, () => {});
-      m['plateau'] = [double.parse(lo.toStringAsFixed(2)), double.parse(hi.toStringAsFixed(2))];
-      m['center'] = double.parse(cfg.v[id]!.toStringAsFixed(2));
-      notifyListeners();
-    }
+  /// Egy szám típusú szűrő középértékének megkeresése: a legjobb pontszámú tartomány közepére áll.
+  Future<void> _plateau(String reg, _Cfg cfg, String id, double target) async {
     if (_cancelled) return;
-    // a középre állított beállítás végső ellenőrzése; ha még 100%-os, ez lesz a legjobb
-    final e = await _eval(reg, cfg, 'végső ellenőrzés (középre állítva)');
-    if (e.s >= 1 - _eps) {
-      _regionBest[reg] = cfg.copy();
-      _refreshBest();
-      notifyListeners();
+    final d = _nums[id]!;
+    final cur = cfg.v[id]!;
+    final lo = await _edge(reg, cfg, id, -1, target);
+    final hi = await _edge(reg, cfg, id, 1, target);
+    final mid = _snap((lo + hi) / 2, d.fine).clamp(d.min, d.max).toDouble();
+    if ((mid - cur).abs() > _eps && !_cancelled) {
+      cfg.v[id] = mid;
+      final e = await _eval(reg, cfg, '${_fname(id)} = ${_fmt(mid)} (közép: ${_fmt(lo)}–${_fmt(hi)})');
+      if (e.s >= target - _eps) {
+        cfg.score = e.s;
+      } else {
+        cfg.v[id] = cur;
+        cfg.score = target;
+      }
+    } else {
+      cfg.score = target;
     }
+    final m = impacts.putIfAbsent(reg, () => {}).putIfAbsent(id, () => {});
+    m['plateau'] = [double.parse(lo.toStringAsFixed(2)), double.parse(hi.toStringAsFixed(2))];
+    m['center'] = double.parse(cfg.v[id]!.toStringAsFixed(2));
+  }
+
+  /// A kiválasztott érték(ek) beállítása után a középérték keresése és a szűrő befagyasztása.
+  Future<void> _settle(String reg, _Cfg cfg, String id, double v, double target) async {
+    if (id == 'bin' && v >= 0) {
+      await _plateau(reg, cfg, 'threshold', target);
+    } else if (id != 'invert' && id != 'bin') {
+      await _plateau(reg, cfg, id, target);
+    }
+    cfg.frozen.add(id);
+    _ms('Szűrő befagyasztva (${_regName(reg)}): ${_fname(id)}'
+        '${id == 'invert' ? '' : ' = ${_vlabel(id, id == 'bin' ? v : cfg.v[id] ?? v)}'}, pontszám: ${(cfg.score * 100).round()}%');
+  }
+
+  /// 1 szűrő egyedül: végigpróbálja az értékeit a jelenlegi (befagyasztott) beállítás tetején.
+  /// Ha javít, megkeresi a középértéket és befagyasztja.
+  Future<bool> _single(String reg, _Cfg cfg, String id) async {
+    final base = cfg.score;
+    final vals = _vals(id);
+    final scores = <double>[];
+    for (final v in vals) {
+      if (_cancelled) break;
+      _put(cfg, id, v);
+      final e = await _eval(reg, cfg, '${_fname(id)} = ${_vlabel(id, v)} (egyedül)');
+      scores.add(e.s);
+    }
+    _drop(cfg, id);
+    cfg.score = base;
+    if (scores.length < vals.length || scores.isEmpty) return false;
+    final best = scores.reduce(max);
+    final spread = best - scores.reduce(min);
+    impacts.putIfAbsent(reg, () => {})[id] = {
+      'gain': double.parse((best - base).toStringAsFixed(3)),
+      'spread': double.parse(spread.toStringAsFixed(3)),
+      'frozen': false,
+    };
+    if (best <= base + _eps) return false;
+
+    // a legjobb értékek leghosszabb összefüggő sora, ennek a közepe
+    var idx = [for (var i = 0; i < scores.length; i++) if (scores[i] >= best - _eps) i];
+    if (id == 'bin' && idx.any((i) => vals[i] >= 0)) idx = idx.where((i) => vals[i] >= 0).toList();
+    var runStart = 0, runLen = 0, curStart = 0, curLen = 0;
+    for (var k = 0; k < idx.length; k++) {
+      if (k > 0 && idx[k] == idx[k - 1] + 1) {
+        curLen++;
+      } else {
+        curStart = k;
+        curLen = 1;
+      }
+      if (curLen > runLen) {
+        runLen = curLen;
+        runStart = curStart;
+      }
+    }
+    final pick = vals[idx[runStart + (runLen - 1) ~/ 2]];
+    _put(cfg, id, pick);
+    final e = await _eval(reg, cfg, '${_fname(id)} = ${_vlabel(id, pick)} (a legjobb tartomány közepe)');
+    cfg.score = e.s;
+    await _settle(reg, cfg, id, pick, best);
+    impacts[reg]![id]!['frozen'] = true;
+    return true;
+  }
+
+  /// 2-3 szűrő együtt: rácson próbálja az értékeiket. Ha a kombináció javít, megkeresi az egyes
+  /// szűrők középértékét; amelyik nélkül nem romlik az eredmény, azt kiveszi.
+  Future<bool> _combo(String reg, _Cfg cfg, List<String> ids) async {
+    final base = cfg.score;
+    final k = ids.length == 2 ? 5 : 4;
+    final lists = [for (final id in ids) _sample(_vals(id), k)];
+    var best = -1.0;
+    List<double>? bestVals;
+    final pos = List<int>.filled(ids.length, 0);
+    var done = false;
+    while (!done) {
+      if (_cancelled) break;
+      final vs = [for (var i = 0; i < ids.length; i++) lists[i][pos[i]]];
+      for (var i = 0; i < ids.length; i++) {
+        _put(cfg, ids[i], vs[i]);
+      }
+      final e = await _eval(reg, cfg,
+          '${[for (var i = 0; i < ids.length; i++) '${_fname(ids[i])} = ${_vlabel(ids[i], vs[i])}'].join(' + ')} (együtt)');
+      if (e.s > best + _eps) {
+        best = e.s;
+        bestVals = vs;
+      }
+      var i = ids.length - 1;
+      while (i >= 0) {
+        pos[i]++;
+        if (pos[i] < lists[i].length) break;
+        pos[i] = 0;
+        i--;
+      }
+      if (i < 0) done = true;
+    }
+    for (final id in ids) {
+      _drop(cfg, id);
+    }
+    cfg.score = base;
+    if (_cancelled || bestVals == null || best <= base + _eps) return false;
+
+    final used = <String, double>{for (var i = 0; i < ids.length; i++) ids[i]: bestVals[i]};
+    for (final e in used.entries) {
+      _put(cfg, e.key, e.value);
+    }
+    var cur = (await _eval(reg, cfg, 'a legjobb kombináció')).s;
+    // amelyik nélkül nem romlik, az felesleges
+    for (final id in ids) {
+      if (_cancelled) break;
+      _drop(cfg, id);
+      final e = await _eval(reg, cfg, '${_fname(id)} nélkül');
+      if (e.s >= cur - _eps) {
+        used.remove(id);
+        cur = max(cur, e.s);
+      } else {
+        _put(cfg, id, used[id]!);
+      }
+    }
+    cfg.score = cur;
+    if (used.isEmpty) return false;
+    for (final e in used.entries) {
+      await _settle(reg, cfg, e.key, e.value, cur);
+      impacts.putIfAbsent(reg, () => {}).putIfAbsent(e.key, () => {})['frozen'] = true;
+    }
+    return true;
   }
 
   /// Bővített keresés: véletlenszerű, 1-3 (néha több) paraméteres változtatások a legjobb és a
@@ -593,17 +712,18 @@ class AutoTuneSession extends ChangeNotifier {
       } else {
         cfg = rb.copy();
       }
+      final loose = pool.isEmpty;
       final k = _rnd.nextDouble() < 0.12 ? 4 + _rnd.nextInt(3) : 1 + _rnd.nextInt(3);
       final what = <String>[];
       for (var i = 0; i < k; i++) {
-        what.add(_mutate(cfg));
+        what.add(_mutate(cfg, loose));
       }
       final key = _key(cfg);
       if (_seen.contains(key)) {
         if (++misses > 60) {
           // beragadtunk: nagyobb ugrás
           for (var i = 0; i < 5; i++) {
-            what.add(_mutate(cfg));
+            what.add(_mutate(cfg, loose));
           }
           misses = 0;
         }
@@ -618,17 +738,18 @@ class AutoTuneSession extends ChangeNotifier {
   }
 
   /// Egy véletlen paraméter módosítása; a változtatás szövegét adja vissza.
-  String _mutate(_Cfg c) {
+  String _mutate(_Cfg c, bool loose) {
     final r = _rnd.nextInt(10);
-    if (r == 0) {
+    bool fr(String id) => !loose && (id == 'threshold' ? c.frozen.contains('bin') : c.frozen.contains(id));
+    if (r == 0 && loose) {
       c.channel = const ['lum', 'red', 'green', 'blue'][_rnd.nextInt(4)];
       return 'csatorna = ${OcrStep.channelLabels[c.channel] ?? c.channel}';
     }
-    if (r == 1) {
+    if (r == 1 && !fr('invert')) {
       c.invert = !c.invert;
       return 'inverz = ${c.invert ? 'be' : 'ki'}';
     }
-    if (r == 2) {
+    if (r == 2 && !fr('bin')) {
       c.binMode = _rnd.nextInt(3);
       return 'binarizálás = ${const ['ki', 'Otsu', 'fix küszöb'][c.binMode]}';
     }
@@ -650,6 +771,13 @@ class AutoTuneSession extends ChangeNotifier {
     final id = _numOrder[_rnd.nextInt(_numOrder.length)];
     final d = _nums[id]!;
     final canOff = d.offValue != null || d.identity;
+    if (fr(id)) {
+      if (c.off.contains(id)) return '$id (marad)';
+      // befagyasztott szűrő: csak egészen kis lépés a középérték körül
+      final j = (_rnd.nextBool() ? 1 : -1) * (1 + _rnd.nextInt(2)) * d.fine;
+      c.v[id] = _snap(c.v[id]! + j, d.fine).clamp(d.min, d.max).toDouble();
+      return '$id = ${_fmt(c.v[id]!)} (finom)';
+    }
     if (c.off.contains(id)) {
       c.off.remove(id);
       final x = d.min + _rnd.nextDouble() * (d.max - d.min);
@@ -667,20 +795,17 @@ class AutoTuneSession extends ChangeNotifier {
   }
 
   Future<void> _searchRegion(String reg, {bool lastRegion = true}) async {
-    final cfg = _Cfg.initial(_baseLang, start.psm);
-    phase = 'Kiinduló beállítás (az összes lépéssel)';
-    await _eval(reg, cfg, 'kiinduló: összes lépés');
+    final cfg = _Cfg.base(_baseLang, start.psm);
+    _ms('5. ${_regName(reg)} keresése indul'
+        '${reg == 'all' ? '' : ' (a szétvágás ${_px(_split)}-nél, elvárt: ${reg == 'int' ? _want.ip : _want.dp})'}');
+    phase = 'Kiinduló beállítás: csak a szürkeárnyalat';
+    await _eval(reg, cfg, 'kiinduló: csak szürkeárnyalat');
     if (_cancelled) return;
 
-    phase = 'Durva keresés';
+    phase = 'Csatorna és motorbeállítások';
     await _cat<String>(reg, cfg, 'csatorna', const ['lum', 'red', 'green', 'blue'], () => cfg.channel,
         (v) => cfg.channel = v, (v) => OcrStep.channelLabels[v] ?? v);
     if (_cancelled) return;
-    await _cat<bool>(reg, cfg, 'inverz', const [false, true], () => cfg.invert, (v) => cfg.invert = v,
-        (v) => v ? 'be' : 'ki');
-    if (_cancelled) return;
-    await _cat<int>(reg, cfg, 'binarizálás', const [0, 1, 2], () => cfg.binMode, (v) => cfg.binMode = v,
-        (v) => const ['ki', 'Otsu', 'fix küszöb'][v]);
     if (_hasTess) {
       final langs = _langs.where((l) => _langAvail[l] == true).toList();
       if (langs.length > 1) {
@@ -690,33 +815,66 @@ class AutoTuneSession extends ChangeNotifier {
       await _cat<int>(reg, cfg, 'fehérlista', const [0, 1, 2], () => cfg.wl, (v) => cfg.wl = v,
           (v) => _whitelists[v].isEmpty ? 'nincs' : _whitelists[v]);
     }
-    for (final id in _numOrder) {
-      if (_cancelled) return;
-      await _line(reg, cfg, id, false);
-    }
-    if (_cancelled) return;
+    bool perfect() => cfg.score >= 1 - _eps;
 
-    // ha még nem 100%: sokkal kisebb lépésekkel finomítunk
-    var round = 0;
-    while (cfg.score < 1 - _eps && round < 2 && !_cancelled) {
-      round++;
-      phase = 'Finomhangolás (kisebb lépések, $round. kör)';
-      final before = cfg.score;
-      for (final id in _numOrder) {
-        if (_cancelled) return;
-        await _line(reg, cfg, id, true);
+    // 1. körök: minden szűrő egyesével; ami javít, megkapja a középértékét, és bent marad
+    Future<void> singles() async {
+      for (var round = 1; round <= 3 && !_cancelled && !perfect(); round++) {
+        phase = '1 szűrő egyesével ($round. kör), befagyasztva: ${cfg.frozen.length}';
+        var any = false;
+        for (final id in _filters) {
+          if (_cancelled || perfect()) return;
+          if (cfg.frozen.contains(id)) continue;
+          if (await _single(reg, cfg, id)) any = true;
+        }
+        if (!any) break;
       }
-      if (cfg.score <= before + _eps) break;
+    }
+
+    List<String> pending() {
+      final l = [for (final id in _filters) if (!cfg.frozen.contains(id)) id];
+      l.sort((a, b) {
+        final sa = (impacts[reg]?[a]?['spread'] as double?) ?? 0;
+        final sb = (impacts[reg]?[b]?['spread'] as double?) ?? 0;
+        return sb.compareTo(sa);
+      });
+      return l;
+    }
+
+    await singles();
+
+    // 2. ha egyedül nem ment: kettesével, majd hármasával
+    if (!perfect() && !_cancelled) {
+      var pool = pending().take(6).toList();
+      for (var i = 0; i < pool.length && !_cancelled && !perfect(); i++) {
+        for (var j = i + 1; j < pool.length && !_cancelled && !perfect(); j++) {
+          if (cfg.frozen.contains(pool[i]) || cfg.frozen.contains(pool[j])) continue;
+          phase = '2 szűrő együtt: ${_fname(pool[i])} + ${_fname(pool[j])}';
+          if (await _combo(reg, cfg, [pool[i], pool[j]])) await singles();
+        }
+      }
+      pool = pending().take(5).toList();
+      for (var i = 0; i < pool.length && !_cancelled && !perfect(); i++) {
+        for (var j = i + 1; j < pool.length && !_cancelled && !perfect(); j++) {
+          for (var k = j + 1; k < pool.length && !_cancelled && !perfect(); k++) {
+            if ([pool[i], pool[j], pool[k]].any(cfg.frozen.contains)) continue;
+            phase = '3 szűrő együtt: ${_fname(pool[i])} + ${_fname(pool[j])} + ${_fname(pool[k])}';
+            if (await _combo(reg, cfg, [pool[i], pool[j], pool[k]])) await singles();
+          }
+        }
+      }
     }
     if (_cancelled) return;
 
-    final rb = _regionBest[reg];
-    if (rb != null && rb.score >= 1 - _eps) {
-      await _center(reg, rb.copy());
-    }
+    // záró ellenőrzés a kész beállításon
+    phase = 'Végső ellenőrzés';
+    final fin = await _eval(reg, cfg, 'végső ellenőrzés (befagyasztott szűrők: ${cfg.frozen.join(', ')})');
+    cfg.score = fin.s;
+    _ms('6. ${_regName(reg)}: a szűrők kész, pontszám ${(fin.s * 100).round()}%, befagyasztott szűrők: '
+        '${cfg.frozen.isEmpty ? 'nincs' : cfg.frozen.join(', ')}, 100%-os beállítás eddig: ${_perfect[reg]?.length ?? 0}');
     if (_cancelled) return;
-    // legalább 10 különböző 100%-os beállításig tovább keresünk (ha van értelme: az 'all'
-    // tartományban csak korlátozottan, ha utána még jön a külön egész/tizedes keresés)
+
+    // 3. legvégül: véletlenszerű beállítások, amíg nincs legalább 10 különböző 100%-os
     final anyPerfect = (_perfect[reg]?.isNotEmpty ?? false);
     await _explore(reg, limit: lastRegion || anyPerfect ? null : 80);
   }
@@ -730,10 +888,119 @@ class AutoTuneSession extends ChangeNotifier {
     if (!_hasTess) {
       notes.add('Nincs Tesseract nyelvi adat az appban (assets/tessdata), ezért csak az ML Kit próbálható.');
     }
-    final sr = await compute(detectSplitSync, SplitArgs(sample, meter.intDigits, meter.decDigits));
-    _split = start.splitMode == 'manual' ? start.splitFrac : sr.frac;
+    _ms('0. Motorok: ML Kit${_hasTess ? ' + Tesseract (${_langs.where((l) => _langAvail[l] == true).join(', ')})' : ' (a Tesseract nyelvi adat nincs az appban: ${tessAssets['tessdata'] ?? '?'})'}');
     _canSplit = meter.decDigits > 0 && meter.intDigits > 0;
-    _splitLog = {'frac': sr.frac, 'source': sr.source, 'strength': sr.strength, 'startMode': start.splitMode};
+    if (_canSplit) {
+      await _chooseSplit();
+    } else {
+      _ms('1. Nincs tizedes rész vagy egész rész az órán, szétvágás nincs.');
+    }
+  }
+
+  String _px(double f) => _imgW > 0 ? '${(f * _imgW).round()} px' : '${(f * 100).toStringAsFixed(1)}%';
+
+  /// Egy kép-sáv számjegyei egyszerű (lépés nélküli) feldolgozással: két csatornával próbálja,
+  /// a célhoz jobban hasonlító olvasatot adja vissza.
+  Future<String> _probePart(double x0, double x1, String want) async {
+    var best = '';
+    var bestScore = -1.0;
+    for (final ch in const ['lum', 'green']) {
+      if (_cancelled) break;
+      final png = await compute(
+          runPipelineSync, PipeArgs(sample, [OcrStep('gray', s: ch), const OcrStep('scale', a: 80)], x0: x0, x1: x1));
+      if (png.isEmpty) continue;
+      final tmp = await getTemporaryDirectory();
+      final f = File(p.join(tmp.path, 'tune_probe_${DateTime.now().microsecondsSinceEpoch}.png'));
+      await f.writeAsBytes(png);
+      _temps.add(f.path);
+      final runs = await LocalOcr.ocrPath(f.path, start.copyWith(engine: 'mlkit'));
+      try {
+        f.deleteSync();
+        _temps.remove(f.path);
+      } catch (_) {}
+      for (final r in runs) {
+        final d = LocalOcr.digitsOnly(r.text);
+        final sc = score(d, want);
+        if (sc > bestScore) {
+          bestScore = sc;
+          best = d;
+        }
+      }
+    }
+    return best;
+  }
+
+  /// A fekete / piros határ kiválasztása: több módszer jelöltjét kipróbálja, és a számjegyek
+  /// száma alapján ellenőrzi (egész rész = várt számjegy, tizedes rész = tizedes helyek száma).
+  Future<void> _chooseSplit() async {
+    final sr = await compute(detectSplitSync, SplitArgs(sample, meter.intDigits, meter.decDigits));
+    _imgW = sr.width;
+    final cands = <double>[];
+    void add(double f) {
+      if (f > 0.05 && f < 0.95 && cands.every((x) => (x - f).abs() > 0.01)) cands.add(f);
+    }
+
+    if (start.splitMode == 'manual') add(start.splitFrac);
+    add(sr.frac);
+    for (final c in sr.cands) {
+      add(c.frac);
+    }
+    for (final d in const [-0.02, 0.02, -0.04, 0.04, -0.06, 0.06]) {
+      add(sr.frac + d);
+    }
+    _ms('1. Határkeresés módszerenként: '
+        '${sr.cands.isEmpty ? 'nincs piros zóna, becslés' : sr.cands.map((c) => '${c.method} ${_px(c.frac)}').join('; ')}'
+        ' → összevont jelölt: ${_px(sr.frac)} (kép szélessége: ${_imgW > 0 ? '$_imgW px' : '?'})');
+
+    // szétvágás nélkül: hány számjegyet ad a teljes sor?
+    final whole = await _probePart(0, 1, _want.all);
+    _ms('2. Teljes sor szétvágás nélkül: "$whole" = ${whole.length} számjegy '
+        '(várt: ${_want.all.length}, a bevezető 0 elveszhet)');
+
+    double? chosen;
+    var chosenQ = -1.0;
+    var chosenValid = false;
+    final tried = <Map<String, dynamic>>[];
+    var n = 0;
+    for (final f in cands) {
+      if (_cancelled) break;
+      n++;
+      final ip = await _probePart(0, f, _want.ip);
+      final dp = await _probePart(f, 1, _want.dp);
+      final valid = ip.length >= max(1, meter.intDigits - 1) && ip.length <= meter.intDigits && dp.length == meter.decDigits;
+      final q = score(ip.padLeft(meter.intDigits, '0'), _want.ip) + score(dp, _want.dp);
+      tried.add({
+        'frac': double.parse(f.toStringAsFixed(4)),
+        'px': _imgW > 0 ? (f * _imgW).round() : null,
+        'int': ip,
+        'dec': dp,
+        'valid': valid,
+        'quality': double.parse(q.toStringAsFixed(3)),
+      });
+      _ms('3.$n Szétvágás ${_px(f)}-nél (${(f * 100).toStringAsFixed(1)}%): egész "${ip}" = ${ip.length} számjegy, '
+          'tizedes "$dp" = ${dp.length} számjegy (várt: ${meter.intDigits},${meter.decDigits}) → ${valid ? 'JÓ' : 'rossz'}');
+      if ((valid && !chosenValid) || (valid == chosenValid && q > chosenQ + _eps)) {
+        chosen = f;
+        chosenQ = q;
+        chosenValid = valid;
+      }
+      if (valid && q >= 2 - _eps) break; // tökéletes egyezés, nem kell tovább
+    }
+    _split = chosen ?? (start.splitMode == 'manual' ? start.splitFrac : sr.frac);
+    _splitLog = {
+      'frac': sr.frac,
+      'source': sr.source,
+      'strength': sr.strength,
+      'imageWidth': _imgW,
+      'startMode': start.splitMode,
+      'methods': [for (final c in sr.cands) c.toJson()],
+      'wholeLine': {'digits': whole, 'count': whole.length},
+      'tried': tried,
+      'chosen': _split,
+      'chosenValid': chosenValid,
+    };
+    _ms('4. Választott szétvágás: ${_px(_split)} (${(_split * 100).toStringAsFixed(1)}%)'
+        '${chosenValid ? ', a számjegyszám egyezik' : ', FIGYELEM: egyik jelölt sem adott a várt számjegyszámot'}');
   }
 
   Future<void> _run() async {
@@ -815,6 +1082,26 @@ class AutoTuneSession extends ChangeNotifier {
           final e = await _eval(reg, cfg, 'inverz elhagyva');
           if (e.s < _regionBest[reg]!.score - _eps) cfg.invert = true;
         }
+        // finomítás: a megmaradt szűrők értékét csak egészen kis lépésekkel mozgatjuk
+        for (final id in _numOrder) {
+          if (_cancelled) break;
+          if (cfg.off.contains(id) || (id == 'threshold' && cfg.binMode != 2)) continue;
+          final d = _nums[id]!;
+          for (final dir in [1, -1]) {
+            for (var i = 0; i < 2 && !_cancelled; i++) {
+              final old = cfg.v[id]!;
+              final x = (old + dir * d.fine).clamp(d.min, d.max).toDouble();
+              if ((x - old).abs() < _eps) break;
+              cfg.v[id] = x;
+              final e = await _eval(reg, cfg, '$id = ${_fmt(x)} (finom)');
+              if (e.s > _regionBest[reg]!.score + _eps) {
+                continue;
+              }
+              cfg.v[id] = old;
+              break;
+            }
+          }
+        }
       }
       _refreshBest();
       phase = _cancelled ? 'Optimalizálás leállítva' : 'Optimalizálás kész';
@@ -878,6 +1165,7 @@ class AutoTuneSession extends ChangeNotifier {
         'bestScore': bestScore,
         'bestEngine': bestEngine,
         'notes': notes,
+        'milestones': milestones,
         'phase': phase,
       };
 }
