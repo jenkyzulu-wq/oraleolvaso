@@ -102,6 +102,7 @@ class Settings {
   String camResolution; // medium | high | veryHigh | ultraHigh | max
   int storeMaxSide; // a mentett kép hosszabb oldala (képpont)
   bool learnDigits; // tanulás a kézi javításokból
+  bool digitMatcher; // tanult számjegy-sablonok (sablonillesztés) az ML Kit mellett
   int p1IntervalSec; // a P1 pillanatnyi értékek frissítési ideje
   int liveIntervalMs; // szünet két élő mintavétel között
   bool enhanceOcr; // képjavított, többváltozatos offline felismerés
@@ -145,6 +146,7 @@ class Settings {
     this.liveIntervalMs = 300,
     this.p1IntervalSec = 5,
     this.learnDigits = true,
+    this.digitMatcher = true,
     this.exposureEv = 0,
     this.camResolution = 'ultraHigh',
     this.storeMaxSide = 1200,
@@ -209,6 +211,7 @@ class Settings {
         'liveIntervalMs': liveIntervalMs,
         'p1IntervalSec': p1IntervalSec,
         'learnDigits': learnDigits,
+        'digitMatcher': digitMatcher,
         'camResolution': camResolution,
         'exposureEv': exposureEv,
         'storeMaxSide': storeMaxSide,
@@ -261,6 +264,7 @@ class Settings {
             : 'ultraHigh',
         storeMaxSide: ((j['storeMaxSide'] as num?)?.toInt() ?? 1200).clamp(400, 3000).toInt(),
         learnDigits: (j['learnDigits'] as bool?) ?? true,
+        digitMatcher: (j['digitMatcher'] as bool?) ?? true,
         githubRepo: (j['githubRepo'] as String?) ?? '',
         weatherLat: (j['weatherLat'] as num?)?.toDouble(),
         weatherLon: (j['weatherLon'] as num?)?.toDouble(),

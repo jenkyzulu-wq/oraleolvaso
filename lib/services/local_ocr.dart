@@ -12,7 +12,8 @@ import '../models.dart';
 import 'image_prep.dart';
 import 'ocr_tuning.dart';
 import 'pipeline.dart';
-import 'tesseract_service.dart';
+import 'digit_matcher.dart';
+import 'digit_store.dart';
 
 class OcrLine {
   final String text;
@@ -34,7 +35,13 @@ class LocalOcrResult {
 
   /// A fekete / piros határ helye a szélesség arányában, ha szétválasztva olvasott.
   final double? split;
-  LocalOcrResult(this.value, this.raw, {this.split});
+
+  /// Mi olvasott: 'mlkit', 'tanult' (csak a tanult sablonok) vagy 'vegyes' (számjegyenként a kettő).
+  final String source;
+
+  /// A tanult motor nyers olvasata, a bizonytalan számjegyek helyén `?`-lel (hibakereséshez).
+  final String? learned;
+  LocalOcrResult(this.value, this.raw, {this.split, this.source = 'mlkit', this.learned});
 }
 
 /// Egy motor egy felismerése (naplózáshoz és szavazáshoz).
@@ -183,27 +190,12 @@ class LocalOcr {
     return out;
   }
 
-  /// Egy képfájl felismerése a beállított motor(ok)kal. Ha a Tesseract nyelvi adata
-  /// hiányzik, az ML Kit olvas helyette (és ez a hibamezőben látszik).
+  /// Egy képfájl felismerése (ML Kit). A [t] beállítás motorra vonatkozó mezői nem számítanak:
+  /// a Tesseract helyét a tanult sablonillesztés vette át (lásd [DigitMatcher]).
   static Future<List<EngineRun>> ocrPath(String path, OcrTuning t) async {
-    final out = <EngineRun>[];
-    var engine = t.engine;
-    String? note;
-    if (engine != 'mlkit' && !await TesseractService.hasLang(t.tessLang)) {
-      note = 'A(z) ${t.tessLang} nyelvi adat nincs az appban, ML Kit olvas.';
-      engine = 'mlkit';
-    }
-    if (engine != 'tesseract') {
-      final sw = Stopwatch()..start();
-      final o = await recognize(path);
-      out.add(EngineRun('mlkit', o, note, sw.elapsedMilliseconds));
-    }
-    if (engine != 'mlkit') {
-      final sw = Stopwatch()..start();
-      final r = await TesseractService.recognize(path, t.tessLang, psm: t.psm, whitelist: t.whitelist);
-      out.add(EngineRun('tesseract', r.text, r.error, sw.elapsedMilliseconds));
-    }
-    return out;
+    final sw = Stopwatch()..start();
+    final o = await recognize(path);
+    return [EngineRun('mlkit', o, null, sw.elapsedMilliseconds)];
   }
 
   /// A szétvágás jó, ha az egész rész a várt számjegyszámú (a bevezető 0 elveszhet), a tizedes
@@ -248,6 +240,94 @@ class LocalOcr {
       List<Map<String, dynamic>>? trace,
 
       /// Az óra utolsó elfogadott értéke: ennél kisebb olvasatot nem fogadunk el.
+      double? minValue,
+
+      /// A tanult számjegy-illesztő használata az ML Kit mellett.
+      bool learned = true,
+
+      /// Igaz, ha a [path] a kivágott számsor (a tanult illesztő csak ilyenen működik).
+      bool cropped = true}) async {
+    final ml = await _readMl(path, meter,
+        enhance: enhance, tuning: tuning, trace: trace, minValue: minValue);
+    if (!learned || !cropped || meter == null || meter.id == null) return ml;
+    try {
+      return await _withLearned(path, meter, ml, trace, minValue);
+    } catch (e) {
+      trace?.add({'part': 'tanult illesztés', 'hiba': '$e'});
+      return ml;
+    }
+  }
+
+  /// Az ML Kit olvasatának összevetése a tanult sablonokkal. Ahol a tanult motor biztos
+  /// (elég hasonló és egyértelmű minta), az ő számjegye számít, máshol az ML Kité.
+  static Future<LocalOcrResult> _withLearned(String path, Meter meter, LocalOcrResult ml,
+      List<Map<String, dynamic>>? trace, double? minValue) async {
+    final total = meter.intDigits + meter.decDigits;
+    final samples = await DigitStore.samples(meter.id!);
+    if (samples.length < DigitMatcher.minSamples) {
+      trace?.add({'part': 'tanult illesztés', 'minták': samples.length, 'megjegyzés': 'kevés minta, az ML Kit olvas'});
+      return ml;
+    }
+    final ex = await DigitStore.cells(await File(path).readAsBytes(), meter);
+    if (ex == null || ex.prints.length != total) {
+      trace?.add({'part': 'tanult illesztés', 'hiba': 'a számsor nem vágható cellákra'});
+      return ml;
+    }
+    final ms = await DigitStore.match(ex.prints, samples);
+    final mlD = ml.raw.replaceAll(RegExp(r'[^0-9]'), '');
+    final mlOk = ml.value != null && mlD.length == total;
+    final buf = StringBuffer(), raw = StringBuffer();
+    var fromLearned = 0, fromMl = 0;
+    var complete = true;
+    for (var i = 0; i < total; i++) {
+      final m = ms[i];
+      if (m.ok) {
+        buf.write(m.digit);
+        raw.write(m.digit);
+        fromLearned++;
+      } else {
+        raw.write('?');
+        if (mlOk) {
+          buf.write(mlD[i]);
+          fromMl++;
+        } else {
+          complete = false;
+        }
+      }
+    }
+    trace?.add({
+      'part': 'tanult illesztés',
+      'minták': samples.length,
+      'sablon': raw.toString(),
+      'mlkit': mlOk ? mlD : ml.raw,
+      'cellák': [
+        for (final m in ms)
+          {
+            'szám': m.digit,
+            'hasonlóság': double.parse(m.sim.toStringAsFixed(3)),
+            'második': m.second,
+            'különbség': double.parse(m.margin.toStringAsFixed(3)),
+            'biztos': m.ok,
+          }
+      ],
+    });
+    if (fromLearned == 0 || !complete) {
+      return LocalOcrResult(ml.value, ml.raw, split: ml.split, source: ml.source, learned: raw.toString());
+    }
+    final digits = buf.toString();
+    final value = meter.fromDigits(digits.substring(0, meter.intDigits), digits.substring(meter.intDigits));
+    if (minValue != null && value < minValue - 1e-9) {
+      trace?.add({'part': 'tanult illesztés', 'megjegyzés': 'a tanult olvasat kisebb az utolsó elfogadottnál, az ML Kit marad'});
+      return LocalOcrResult(ml.value, ml.raw, split: ml.split, source: ml.source, learned: raw.toString());
+    }
+    return LocalOcrResult(value, digits,
+        split: ml.split, source: fromMl == 0 ? 'tanult' : 'vegyes', learned: raw.toString());
+  }
+
+  static Future<LocalOcrResult> _readMl(String path, Meter? meter,
+      {bool enhance = false,
+      OcrTuning tuning = const OcrTuning(),
+      List<Map<String, dynamic>>? trace,
       double? minValue}) async {
     if (!enhance || meter == null) {
       final r = digitsFrom(await recognize(path), meter);

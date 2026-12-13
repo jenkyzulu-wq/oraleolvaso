@@ -18,6 +18,8 @@ import 'services/update_service.dart';
 import 'services/ai_service.dart';
 import 'services/backup_service.dart';
 import 'services/digit_learning.dart';
+import 'services/digit_matcher.dart';
+import 'services/digit_store.dart';
 import 'services/image_prep.dart';
 import 'services/local_ocr.dart';
 import 'services/meter_matcher.dart';
@@ -179,6 +181,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     await BackupService.restore(parsed.data, await _imageDir());
     _imgCache.clear();
     _digitStats.clear();
+    DigitStore.invalidate();
     await reload();
   }
 
@@ -223,6 +226,45 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       if (m.id != null) await Db.instance.clearDigitStats(m.id!);
     }
     _digitStats.clear();
+    notifyListeners();
+  }
+
+  // ---- Tanult számjegy-minták (sablonillesztés) ----
+
+  /// A jóváhagyott érték számjegyeivel betanítja az óra mintatárát a leolvasás képéből.
+  /// Csak kivágott számsor képéből tanul. Visszaadja az új minták számát.
+  Future<int> learnTemplates(Reading r, double value) async {
+    final meter = meterById(r.meterId);
+    if (!settings.digitMatcher ||
+        meter == null ||
+        meter.id == null ||
+        !r.imageIsCrop ||
+        r.matchMethod == 'p1') {
+      return 0;
+    }
+    final digits = DigitLearning.digitsOf(meter, value);
+    if (digits == null) return 0;
+    final bytes = await imageBytes(r);
+    if (bytes == null) return 0;
+    final ex = await DigitStore.cells(bytes, meter);
+    if (ex == null || ex.prints.length != digits.length) return 0;
+    final n = await DigitStore.learn(meter.id!, ex.prints, digits);
+    if (n > 0) notifyListeners();
+    return n;
+  }
+
+  /// Az óra összes jóváhagyott, képes leolvasásából betanít. Visszaadja az új minták számát.
+  Future<int> trainFromHistory(Meter m) async {
+    var total = 0;
+    for (final r in confirmedFor(m.id!)) {
+      if (!r.imageIsCrop || r.matchMethod == 'p1') continue;
+      total += await learnTemplates(r, r.value!);
+    }
+    return total;
+  }
+
+  Future<void> clearTemplates(Meter m) async {
+    await DigitStore.clear(m.id!);
     notifyListeners();
   }
 
@@ -296,6 +338,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       _imgCache.remove(r.id);
     }
     _digitStats.remove(id);
+    DigitStore.invalidate(id);
     for (final r in manualRefsFor(id)) {
       _deleteFile(r.path);
     }
@@ -387,6 +430,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
               ? await LocalOcr.read(cropFile.path, meter,
                   enhance: settings.enhanceOcr,
                   tuning: settings.ocrTuning,
+                  learned: settings.digitMatcher,
                   minValue: meter == null ? null : lastConfirmed(meter.id)?.value)
               : LocalOcr.digitsFrom(fullText, meter);
       final fixed =
@@ -509,6 +553,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     final local = await LocalOcr.read(cropFile.path, meter,
         enhance: settings.enhanceOcr,
         tuning: settings.ocrTuning,
+        learned: settings.digitMatcher,
         minValue: lastConfirmed(meter.id)?.value);
     final fixed = await _applyLearned(meter, local.value);
     return LiveSample(meter.id, fixed.value, local.raw,
@@ -527,6 +572,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
             await LocalOcr.read(img.path, meter,
                 enhance: settings.enhanceOcr && r.imageIsCrop,
                 tuning: settings.ocrTuning,
+                learned: settings.digitMatcher,
+                cropped: r.imageIsCrop,
                 minValue: lastConfirmed(meter.id, before: r.takenAt, excludeId: r.id)?.value);
         final fixed = await _applyLearned(meter, local.value);
         r.localValue = fixed.value;
@@ -559,6 +606,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     r.confirmed = true;
     await _learnFrom(r, value);
     await Db.instance.updateReading(r);
+    unawaited(learnTemplates(r, value).then<void>((_) {}, onError: (Object _) {}));
     if (r.meterId != null && r.imgHash != null) {
       await Db.instance.addRef(r.meterId!, r.imgHash!);
     }

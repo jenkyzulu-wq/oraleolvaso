@@ -10,7 +10,6 @@ import '../models.dart';
 import 'local_ocr.dart';
 import 'ocr_tuning.dart';
 import 'pipeline.dart';
-import 'tesseract_service.dart';
 
 const double _eps = 1e-9;
 
@@ -880,15 +879,12 @@ class AutoTuneSession extends ChangeNotifier {
   }
 
   Future<void> _init() async {
-    _langs = [for (final l in TesseractService.langs) l.id];
-    _langAvail = {for (final l in _langs) l: await TesseractService.hasLang(l)};
-    tessAssets = await TesseractService.assetInfo();
-    _hasTess = _langAvail.values.any((v) => v);
-    _baseLang = _langAvail[start.tessLang] == true ? start.tessLang : _langs.firstWhere((l) => _langAvail[l] == true, orElse: () => start.tessLang);
-    if (!_hasTess) {
-      notes.add('Nincs Tesseract nyelvi adat az appban (assets/tessdata), ezért csak az ML Kit próbálható.');
-    }
-    _ms('0. Motorok: ML Kit${_hasTess ? ' + Tesseract (${_langs.where((l) => _langAvail[l] == true).join(', ')})' : ' (a Tesseract nyelvi adat nincs az appban: ${tessAssets['tessdata'] ?? '?'})'}');
+    // a Tesseract helyét a tanult sablonillesztés vette át: az automata csak az ML Kit képbeállításait keresi
+    _langs = ['eng'];
+    _langAvail = {};
+    _hasTess = false;
+    _baseLang = start.tessLang;
+    _ms('0. Motor: ML Kit (a tanult sablonillesztés a képbeállításoktól független)');
     _canSplit = meter.decDigits > 0 && meter.intDigits > 0;
     if (_canSplit) {
       await _chooseSplit();
@@ -1139,8 +1135,6 @@ class AutoTuneSession extends ChangeNotifier {
         'target': {'value': target, 'digits': _want.all, 'int': _want.ip, 'dec': _want.dp},
         'sampleBytes': sample.length,
         'startTuning': start.toJson(),
-        'tessdata': _langAvail,
-        'tessdataAssets': tessAssets,
         'perfectCounts': perfectCounts,
         'perfectConfigs': {
           for (final e in _perfect.entries)

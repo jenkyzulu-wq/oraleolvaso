@@ -265,7 +265,7 @@ csak a lekicsinyített számsor-kép kerül (alapból 1200 képpont). Az AI és 
 
 - **Élő leolvasás**: a beolvasás addig folytatódik, amíg elég azonos olvasat nincs; az utolsó számjegy ingadozását eltűri.
 - **Kép- és OCR-hangolás**: Beállítások > Felismerés > Kép- és OCR-hangolás (mintakép, kézi és automatikus beállítás).
-- **Tesseract**: a Kép- és OCR-hangolásnál választható motor; a nyelvi adatokat (.traineddata) az assets/tessdata mappába kell tenni, a build.bat legyártja hozzájuk a konfigot.
+- **Tanult számjegyek (sablonillesztés)**: a számsort számjegyenként egyenlő cellákra vágja, a cellákat az órához tárolt, számjeggyel címkézett mintákhoz hasonlítja (normalizált keresztkorreláció, kis eltolás-tűréssel). A mintákat az elfogadott leolvasásokból tanulja, magától; a Beállítások > Tanult számjegyek képernyőn a korábbi leolvasásokból is betaníthatod, a cellákat megnézheted és javíthatod. Ahol nem biztos, az ML Kit olvas (kontroll). A minták az adatbázisban vannak, és a mentésbe is bekerülnek. A Tesseract kikerült.
 - **Felismerés hangolása**: lépéses képfeldolgozási lánc, sablonok, fekete/piros szétválasztás, automatikus hangolás naplóval (Beállítások > Felismerés > Kép- és OCR-hangolás).
 
 ### OCR hangolás – kiegészítés

@@ -113,15 +113,6 @@ try {
     $patchScript = Join-Path $ProjectDir 'android_patch.ps1'
     if ((Test-Path $patchScript) -and (Test-Path (Join-Path $ProjectDir 'android'))) { & $patchScript -ProjectDir $ProjectDir }
 
-    # Tesseract: az assets\tessdata mappaban levo .traineddata fajlokbol tessdata_config.json
-    $tessDir = Join-Path $ProjectDir 'assets\tessdata'
-    if (Test-Path $tessDir) {
-        $names = @(Get-ChildItem $tessDir -Filter '*.traineddata' | ForEach-Object { '"' + $_.Name + '"' })
-        $json = '{"files": [' + ($names -join ', ') + ']}'
-        [IO.File]::WriteAllText((Join-Path $ProjectDir 'assets\tessdata_config.json'), $json)
-        if ($names.Count -gt 0) { Info ('Tesseract nyelvi adatok: ' + ($names -join ', ')) } else { Info 'Tesseract nyelvi adat nincs (assets\tessdata), csak az ML Kit fog olvasni.' }
-    }
-
     if ($doClean) {
         Step 'flutter clean'
         Exec $Flutter @('clean')

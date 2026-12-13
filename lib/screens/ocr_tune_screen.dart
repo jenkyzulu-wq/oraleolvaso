@@ -20,7 +20,6 @@ import '../services/ocr_autotune.dart';
 import '../widgets/autotune_dialog.dart';
 import '../services/ocr_tuning.dart';
 import '../services/pipeline.dart';
-import '../services/tesseract_service.dart';
 import 'camera_screen.dart';
 
 /// Kép- és OCR-hangolás: lépésenként összeállítható képfeldolgozási lánc (szürke, kontraszt,
@@ -55,7 +54,6 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
   String? _info;
   Map<String, dynamic>? _log; // a Kipróbálás naplója
   Map<String, dynamic>? _autoLog; // az automatikus keresés naplója
-  final Map<String, bool> _langs = {};
 
   @override
   void initState() {
@@ -64,14 +62,6 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
     _t = app.settings.ocrTuning;
     _whitelist.text = _t.whitelist;
     if (app.meters.isNotEmpty) _meterId = app.meters.first.id;
-    unawaited(_checkLangs());
-  }
-
-  Future<void> _checkLangs() async {
-    for (final l in TesseractService.langs) {
-      _langs[l.id] = await TesseractService.hasLang(l.id);
-    }
-    if (mounted) setState(() {});
   }
 
   @override
@@ -197,7 +187,6 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
       final trace = <Map<String, dynamic>>[];
       final sw = Stopwatch()..start();
       final r = await LocalOcr.read(path, m, enhance: true, tuning: _t, trace: trace);
-      final assets = await TesseractService.assetInfo();
       final target = _targetValue;
       final match = target != null && r.value != null && (r.value! - target).abs() < 0.5 / _pow10(m.decDigits);
       if (!mounted) return;
@@ -215,8 +204,6 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
           'tuning': _t.toJson(),
           'result': {'value': r.value, 'raw': r.raw, 'split': r.split, 'match': match, 'ms': sw.elapsedMilliseconds},
           'trace': trace,
-          'tessdata': _langs,
-          'tessdataAssets': assets,
         };
       });
     } finally {
@@ -376,38 +363,6 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
     if (al != null) await addJson('oraleolvaso_ocr_automata_naplo_$stamp.json', al);
     await Share.shareXFiles(files,
         subject: 'Óraleolvasó OCR hangolás', text: 'OCR beállítások, mintakép, feldolgozott képek és naplók');
-  }
-
-  /// Tesseract diagnosztika: mi van az app csomagjában, és egy próbafelismerés pontos hibaüzenete.
-  Future<void> _tessDiag() async {
-    setState(() => _busy = true);
-    final buf = StringBuffer();
-    try {
-      final info = await TesseractService.assetInfo();
-      buf.writeln('Csomagolt tessdata fájlok: ${info['tessdata'] ?? info['manifestError']}');
-      buf.writeln('tessdata_config.json: ${info['config'] ?? info['configError']}');
-      for (final l in TesseractService.langs) {
-        final has = await TesseractService.hasLang(l.id);
-        buf.writeln('\n${l.id}: ${has ? 'benne van az appban' : 'NINCS az appban'}');
-        if (has && _samplePath != null) {
-          final r = await TesseractService.recognize(_samplePath!, l.id, psm: 7);
-          buf.writeln('  próbafelismerés: ${r.error != null ? 'HIBA: ${r.error}' : '"${r.text.text}"'}');
-        }
-      }
-      if (_samplePath == null) buf.writeln('\n(Mintakép nélkül próbafelismerés nem fut.)');
-    } catch (e) {
-      buf.writeln('Hiba: $e');
-    }
-    if (!mounted) return;
-    setState(() => _busy = false);
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Tesseract diagnosztika'),
-        content: SingleChildScrollView(child: SelectableText(buf.toString())),
-        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Bezár'))],
-      ),
-    );
   }
 
   Future<void> _apply() async {
@@ -608,7 +563,6 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
   }
 
   List<Widget> _editor(ThemeData theme) {
-    final hasLang = _langs[_t.tessLang] == true;
     return [
       const Divider(height: 32),
       Text('Szétválasztás: fekete egész / piros tizedes', style: theme.textTheme.titleMedium),
@@ -641,55 +595,10 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
         const Text('Külön képfeldolgozási lánc és külön felismerés az egész és a tizedes számjegyekre.'),
       ],
       const Divider(height: 32),
-      Text('Felismerő motor', style: theme.textTheme.titleMedium),
-      const SizedBox(height: 8),
-      SegmentedButton<String>(
-        segments: const [
-          ButtonSegment(value: 'mlkit', label: Text('ML Kit')),
-          ButtonSegment(value: 'tesseract', label: Text('Tesseract')),
-          ButtonSegment(value: 'both', label: Text('Mindkettő')),
-        ],
-        selected: {_t.engine},
-        onSelectionChanged: _busy ? null : (v) => _set(_t.copyWith(engine: v.first)),
-      ),
-      if (_t.engine != 'mlkit') ...[
-        const SizedBox(height: 8),
-        DropdownButtonFormField<String>(
-          value: _t.tessLang,
-          decoration: const InputDecoration(labelText: 'Tesseract nyelvi adat'),
-          items: [for (final l in TesseractService.langs) DropdownMenuItem(value: l.id, child: Text(l.label))],
-          onChanged: _busy ? null : (v) => v == null ? null : _set(_t.copyWith(tessLang: v)),
-        ),
-        const SizedBox(height: 4),
-        Row(children: [
-          Icon(hasLang ? Icons.check_circle : Icons.warning_amber_outlined, size: 18, color: hasLang ? Colors.green : null),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(hasLang
-                ? 'A nyelvi adat az appban van.'
-                : 'Ez a nyelvi adat nincs az appban (assets/tessdata, lásd a README.txt-t), addig az ML Kit olvas.'),
-          ),
-        ]),
-        const SizedBox(height: 8),
-        DropdownButtonFormField<int>(
-          value: const [3, 6, 7, 8, 13].contains(_t.psm) ? _t.psm : 7,
-          decoration: const InputDecoration(labelText: 'Oldalszegmentálás (PSM)'),
-          items: const [
-            DropdownMenuItem(value: 7, child: Text('7: egy szövegsor (ajánlott)')),
-            DropdownMenuItem(value: 8, child: Text('8: egy szó')),
-            DropdownMenuItem(value: 13, child: Text('13: nyers sor')),
-            DropdownMenuItem(value: 6, child: Text('6: egy egységes szövegblokk')),
-            DropdownMenuItem(value: 3, child: Text('3: teljes automatikus')),
-          ],
-          onChanged: _busy ? null : (v) => v == null ? null : _set(_t.copyWith(psm: v)),
-        ),
-        const SizedBox(height: 8),
-        TextField(
-          controller: _whitelist,
-          decoration: const InputDecoration(labelText: 'Engedélyezett karakterek', helperText: 'Üresen minden karakter engedett.'),
-          onChanged: (v) => _t = _t.copyWith(whitelist: v),
-        ),
-      ],
+      Text('Felismerés', style: theme.textTheme.titleMedium),
+      const SizedBox(height: 4),
+      const Text('Az ML Kit olvas ezekkel a képbeállításokkal. A tanult számjegy-sablonok (Beállítások > '
+          'Tanult számjegyek) ezen felül, számjegyenként döntenek, ahol biztosak.'),
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
         title: const Text('Az eredeti kép is szavaz'),
@@ -727,7 +636,6 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
       Wrap(spacing: 8, runSpacing: 8, children: [
         OutlinedButton(onPressed: _busy ? null : () => _set(const OcrTuning()), child: const Text('Alaphelyzet')),
         FilledButton.icon(onPressed: _busy ? null : _apply, icon: const Icon(Icons.check), label: const Text('Alkalmaz')),
-        OutlinedButton.icon(onPressed: _busy ? null : _tessDiag, icon: const Icon(Icons.bug_report_outlined), label: const Text('Tesseract diagnosztika')),
         FilledButton.tonalIcon(onPressed: _busy ? null : _share, icon: const Icon(Icons.ios_share), label: const Text('Megosztás (beállítás, kép, napló)')),
       ]),
     ];

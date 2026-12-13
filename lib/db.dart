@@ -8,7 +8,7 @@ import 'models.dart';
 
 class Db {
   Db._();
-  static const int schemaVersion = 9;
+  static const int schemaVersion = 10;
   static final Db instance = Db._();
 
   Database? _db;
@@ -87,6 +87,7 @@ class Db {
           )''');
         await _createDigitStats(d);
         await _createDailyTemps(d);
+        await _createDigitSamples(d);
         await d.execute('CREATE INDEX idx_readings_meter ON readings(meter_id, taken_at)');
       },
       onUpgrade: (d, oldV, newV) async {
@@ -151,12 +152,27 @@ class Db {
         if (oldV < 9) {
           await _createDailyTemps(d);
         }
+        // v9 -> v10: tanult számjegy-minták (sablonillesztő)
+        if (oldV < 10) {
+          await _createDigitSamples(d);
+        }
       },
     );
   }
 
   static Future<void> _createDailyTemps(Database d) async {
     await d.execute('CREATE TABLE IF NOT EXISTS daily_temps(day TEXT PRIMARY KEY, t REAL NOT NULL)');
+  }
+
+  static Future<void> _createDigitSamples(Database d) async {
+    await d.execute('''
+      CREATE TABLE IF NOT EXISTS digit_samples(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        meter_id INTEGER NOT NULL,
+        digit INTEGER NOT NULL,
+        data TEXT NOT NULL,
+        created INTEGER NOT NULL
+      )''');
   }
 
   static Future<void> _createDigitStats(Database d) async {
@@ -225,6 +241,7 @@ class Db {
     final d = await db;
     await d.delete('readings', where: 'meter_id = ?', whereArgs: [id]);
     await d.delete('digit_stats', where: 'meter_id = ?', whereArgs: [id]);
+    await d.delete('digit_samples', where: 'meter_id = ?', whereArgs: [id]);
     await d.delete('meter_refs', where: 'meter_id = ?', whereArgs: [id]);
     await d.delete('meters', where: 'id = ?', whereArgs: [id]);
   }
@@ -316,7 +333,7 @@ class Db {
   }
 
   // ---- Mentés / visszaállítás ----
-  static const List<String> backupTables = ['meters', 'readings', 'meter_refs', 'digit_stats'];
+  static const List<String> backupTables = ['meters', 'readings', 'meter_refs', 'digit_stats', 'digit_samples'];
 
   /// Egy tábla azonosítói (a képek soronkénti beolvasásához).
   Future<List<int>> rowIds(String table) async {
@@ -335,10 +352,10 @@ class Db {
   Future<void> replaceAll(Map<String, List<Map<String, Object?>>> data) async {
     final d = await db;
     await d.transaction((txn) async {
-      for (final t in ['readings', 'meter_refs', 'digit_stats', 'meters']) {
+      for (final t in ['readings', 'meter_refs', 'digit_stats', 'digit_samples', 'meters']) {
         await txn.delete(t);
       }
-      for (final t in ['meters', 'meter_refs', 'readings', 'digit_stats']) {
+      for (final t in ['meters', 'meter_refs', 'readings', 'digit_stats', 'digit_samples']) {
         for (final row in data[t] ?? const <Map<String, Object?>>[]) {
           await txn.insert(t, row);
         }
@@ -367,6 +384,28 @@ class Db {
   Future<void> clearDigitStats(int meterId) async {
     final d = await db;
     await d.delete('digit_stats', where: 'meter_id = ?', whereArgs: [meterId]);
+  }
+
+  // ---- Tanult számjegy-minták ----
+  Future<List<Map<String, Object?>>> digitSamples(int meterId) async {
+    final d = await db;
+    return d.query('digit_samples', where: 'meter_id = ?', whereArgs: [meterId], orderBy: 'id');
+  }
+
+  Future<int> insertDigitSample(int meterId, int digit, String data) async {
+    final d = await db;
+    return d.insert('digit_samples',
+        {'meter_id': meterId, 'digit': digit, 'data': data, 'created': DateTime.now().millisecondsSinceEpoch});
+  }
+
+  Future<void> deleteDigitSample(int id) async {
+    final d = await db;
+    await d.delete('digit_samples', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<void> clearDigitSamples(int meterId) async {
+    final d = await db;
+    await d.delete('digit_samples', where: 'meter_id = ?', whereArgs: [meterId]);
   }
 
   Future<int> insertReading(Reading r) async {

@@ -74,6 +74,7 @@ class BackupService {
     final refIds = await d.rowIds('meter_refs');
     final readingIds = await d.rowIds('readings');
     final stats = await d.tableRows('digit_stats');
+    final samples = await d.tableRows('digit_samples');
 
     try {
       w('{\n"format":${jsonEncode(format)},\n"formatVersion":$formatVersion,\n'
@@ -120,7 +121,8 @@ class BackupService {
       }
       w('\n],\n');
 
-      w('"digit_stats":[\n${stats.map(jsonEncode).join(',\n')}\n]');
+      w('"digit_stats":[\n${stats.map(jsonEncode).join(',\n')}\n],\n');
+      w('"digit_samples":[\n${samples.map(jsonEncode).join(',\n')}\n]');
       hasher.close();
       sink.write('$_tail${digestSink.value}"\n}\n');
       await sink.flush();
@@ -236,6 +238,7 @@ class BackupService {
         'meter_refs': refs,
         'readings': readings,
         'digit_stats': (data['digit_stats'] as List).cast<Map<String, Object?>>(),
+        'digit_samples': ((data['digit_samples'] as List?) ?? const []).cast<Map<String, Object?>>(),
       });
       for (final o in oldRefs) {
         final path = o.path;

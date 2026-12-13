@@ -6,6 +6,7 @@ import '../services/ai_service.dart';
 import '../build_info.dart';
 import 'about_screen.dart';
 import 'backup_screen.dart';
+import 'digit_train_screen.dart';
 import 'ocr_tune_screen.dart';
 import '../services/scan_feedback.dart';
 import '../settings.dart';
@@ -431,6 +432,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.of(context)
                 .push(MaterialPageRoute<void>(builder: (_) => const OcrTuneScreen())),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Tanult számjegy-sablonok'),
+            subtitle: const Text(
+                'A számsort számjegyenként cellákra vágja, és az elfogadott leolvasásaidból tanult '
+                'minták alapján ismeri fel. Ahol nem biztos, az ML Kit olvas (kontroll).'),
+            value: s.digitMatcher,
+            onChanged: (v) {
+              setState(() => s.digitMatcher = v);
+              app.saveSettings();
+            },
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.school_outlined),
+            title: const Text('Tanult számjegyek kezelése'),
+            subtitle: const Text('Mintatár, tanítás a korábbi leolvasásokból, cellák javítása'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context)
+                .push(MaterialPageRoute<void>(builder: (_) => const DigitTrainScreen())),
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,

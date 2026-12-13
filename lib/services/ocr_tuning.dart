@@ -185,8 +185,8 @@ class OcrTuning {
   static List<OcrTuning> get builtIns => [
         const OcrTuning(name: 'Alap (régi, többváltozatos)'),
         OcrTuning(
-          name: 'Tesseract-barát (szürke, nagyítás, keret)',
-          engine: 'tesseract',
+          name: 'Szürke, nagyítás, keret',
+          engine: 'mlkit',
           useOriginal: false,
           steps: [
             OcrStep.fresh('gray'),
@@ -197,7 +197,7 @@ class OcrTuning {
         ),
         OcrTuning(
           name: 'Fekete alapon fehér számok',
-          engine: 'both',
+          engine: 'mlkit',
           useOriginal: false,
           steps: [
             OcrStep.fresh('gray'),
@@ -209,7 +209,7 @@ class OcrTuning {
         ),
         OcrTuning(
           name: 'Fekete egész + piros tizedes (szétválasztva)',
-          engine: 'both',
+          engine: 'mlkit',
           useOriginal: false,
           splitMode: 'auto',
           steps: [

@@ -1,7 +1,5 @@
-- Tizedespont/határ keresése újraírva: több vízszintes sávban keresi, hol megy át a számlap feketéből pirosba, és a sávok eredményét súlyozott mediánnal vonja össze.
-- Az automatikus keresés új menete: először csak a szürkeárnyalat, majd minden szűrő egyesével (középérték keresése, ami javít, az bent marad és befagy), ha egyedül nem megy, kettesével, majd hármasával; véletlen próbák csak a végén, a befagyasztott szűrők csak kis lépéssel mozognak. Az Optimalizálás is csak kis lépésekkel finomít.
-- A fekete/piros szétvágás ellenőrzése számjegyszámmal: az egész rész a várt számjegyszámú (pl. 5), a tizedes rész pontosan annyi (pl. 3) kell legyen; ha nem, a következő határjelöltet próbálja, végül a teljes sort is olvassa. Minden beolvasásnál és az automata keresésnél is.
-- A határkeresés három független módszerrel (lépcső több sávban, küszöb, többségi illesztés) dolgozik az eredeti képen, a jelöltek mediánját veszi.
-- Az olvasat nem lehet kisebb az óra utolsó elfogadott értékénél (élő olvasás, fotó, óra-hozzárendelés).
-- Az automata keresés főbb lépései (szétvágás px-ben, számjegyszám, befagyasztott szűrők) kiírva az ablakban és a naplóban (milestones).
-- Tesseract diagnosztika gomb: kiírja a csomagolt fájlokat, a konfigurációt és a próbafelismerés pontos hibáját.
+- Új, tanult számjegy-felismerés (sablonillesztés) a Tesseract helyett: a számsort számjegyenként cellákra vágja, és az órához tárolt számjegy-mintákhoz hasonlítja; az ML Kit marad kontrollnak, ahol a tanult motor nem biztos.
+- A minták az elfogadott leolvasásokból tanulódnak magától; az átforduló számjegyek állapotai is külön mintaként betaníthatók.
+- Új képernyő: Beállítások > Tanult számjegyek (mintatár, tanítás a korábbi leolvasásokból, cellák megnézése és javítása, minták törlése); kapcsoló a használathoz.
+- A tanult minták az adatbázisban vannak (séma 10), és a mentés/visszaállítás is viszi őket.
+- A Tesseract (plugin, nyelvi adatok, diagnosztika, motorválasztó) kikerült az appból; a próbanapló a tanult illesztés cellánkénti hasonlóságát is tartalmazza.

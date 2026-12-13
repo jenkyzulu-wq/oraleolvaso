@@ -1,5 +1,13 @@
 # Valtozasok
 
+## v0.7.5 (2026-12-13)
+
+- Új, tanult számjegy-felismerés (sablonillesztés) a Tesseract helyett: a számsort számjegyenként cellákra vágja, és az órához tárolt számjegy-mintákhoz hasonlítja; az ML Kit marad kontrollnak, ahol a tanult motor nem biztos.
+- A minták az elfogadott leolvasásokból tanulódnak magától; az átforduló számjegyek állapotai is külön mintaként betaníthatók.
+- Új képernyő: Beállítások > Tanult számjegyek (mintatár, tanítás a korábbi leolvasásokból, cellák megnézése és javítása, minták törlése); kapcsoló a használathoz.
+- A tanult minták az adatbázisban vannak (séma 10), és a mentés/visszaállítás is viszi őket.
+- A Tesseract (plugin, nyelvi adatok, diagnosztika, motorválasztó) kikerült az appból; a próbanapló a tanult illesztés cellánkénti hasonlóságát is tartalmazza.
+
 ## v0.7.3 (2026-12-13)
 
 - Tizedespont/határ keresése újraírva: több vízszintes sávban keresi, hol megy át a számlap feketéből pirosba, és a sávok eredményét súlyozott mediánnal vonja össze.
