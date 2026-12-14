@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -256,6 +257,45 @@ class LocalOcr {
       trace?.add({'part': 'tanult illesztés', 'hiba': '$e'});
       return ml;
     }
+  }
+
+  /// Egyetlen képből, több módszerrel olvas: előbb a beállított hangolással (és a tanult
+  /// sablonokkal), és ha ez nem ad teljes értékű olvasatot (a várt számjegyszám), az alap
+  /// többváltozatos móddal és szétvágás nélküli sorral is próbálkozik. Az első teljes értékű
+  /// olvasatot adja, ha nincs ilyen, a legtöbbször előforduló értéket.
+  static Future<LocalOcrResult> readThorough(String path, Meter? meter,
+      {bool enhance = false,
+      OcrTuning tuning = const OcrTuning(),
+      List<Map<String, dynamic>>? trace,
+      double? minValue,
+      bool learned = true,
+      bool cropped = true}) async {
+    final total = meter == null ? null : meter.intDigits + meter.decDigits;
+    bool good(LocalOcrResult r) =>
+        r.value != null && (total == null || r.raw.replaceAll(RegExp(r'[^0-9]'), '').length == total);
+    final plans = <(String, OcrTuning, bool)>[
+      ('beállított', tuning, enhance),
+      ('alap többváltozatos', const OcrTuning(), true),
+      if (tuning.splitOn) ('szétvágás nélkül', tuning.copyWith(splitMode: 'off'), true),
+    ];
+    final seen = <String>{};
+    final tried = <LocalOcrResult>[];
+    for (final (name, t, enh) in plans) {
+      final key = '${jsonEncode(t.toJson())}|$enh';
+      if (!seen.add(key)) continue;
+      final r = await read(path, meter,
+          enhance: enh, tuning: t, trace: trace, minValue: minValue, learned: learned, cropped: cropped);
+      trace?.add({'part': 'alapos olvasás', 'módszer': name, 'érték': r.value, 'nyers': r.raw, 'teljes': good(r)});
+      if (good(r)) return r;
+      tried.add(r);
+    }
+    final counts = <double, int>{};
+    for (final r in tried) {
+      if (r.value != null) counts[r.value!] = (counts[r.value!] ?? 0) + 1;
+    }
+    if (counts.isEmpty) return tried.first;
+    final bestV = counts.entries.reduce((a, b) => b.value > a.value ? b : a).key;
+    return tried.firstWhere((r) => r.value == bestV);
   }
 
   /// Az ML Kit olvasatának összevetése a tanult sablonokkal. Ahol a tanult motor biztos

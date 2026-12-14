@@ -270,3 +270,9 @@ csak a lekicsinyített számsor-kép kerül (alapból 1200 képpont). Az AI és 
 
 ### OCR hangolás – kiegészítés
 Az automatikus keresés legalább 10 különböző 100%-os beállításig folytatja (leállításig), a feldolgozott kép rögzítve látszik a képernyő tetején, a megosztás pedig a képeket és mindkét naplót is tartalmazza.
+
+### Élő számlap és gyors fénykép
+- Az élő beolvasás közben a kamera alatt a mérőóra számlapja látszik gördülő dobokkal: ezt olvasta a program az utolsó képkockából. A sárga keretes dob az előző képkockától eltér, vagyis bizonytalan.
+- Az **Elfogadom** gomb a látott értéket azonnal jóváhagyja, nem kell megvárni a beállított számú egyező olvasatot.
+- Ha csak lefényképezed (zárgomb), az érték akkor is egyetlen képből, több módszerrel áll elő: beállított hangolás + tanult sablonok, szükség esetén alap többváltozatos mód és szétvágás nélküli olvasás, végül a leggyakoribb érték.
+

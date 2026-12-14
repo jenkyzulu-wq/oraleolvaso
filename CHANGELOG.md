@@ -1,5 +1,11 @@
 # Valtozasok
 
+## v0.7.6 (2026-12-14)
+
+- Élő beolvasás: a kamera képén gördülő számlap (fekete egész, piros tizedes dobok) mutatja, mit olvasott a program; a változó, bizonytalan dobot sárga keret jelzi, ha a képkockák nem egyeznek.
+- Új Elfogadom gomb az élő számlap mellett: ha a látott érték jó, egy gombnyomással kész a beolvasás, nem kell megvárni a további egyező olvasatokat.
+- Gyors fénykép (automata felismerés nélkül) is alapos olvasást kap egyetlen képből: előbb a beállított hangolás és a tanult sablonok, ha ez nem ad teljes számjegyszámú olvasatot, akkor az alap többváltozatos mód és a szétvágás nélküli sor is, a végén a leggyakoribb érték.
+
 ## v0.7.5 (2026-12-13)
 
 - Új, tanult számjegy-felismerés (sablonillesztés) a Tesseract helyett: a számsort számjegyenként cellákra vágja, és az órához tárolt számjegy-mintákhoz hasonlítja; az ML Kit marad kontrollnak, ahol a tanult motor nem biztos.

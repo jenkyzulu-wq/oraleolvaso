@@ -1,5 +1,3 @@
-- Új, tanult számjegy-felismerés (sablonillesztés) a Tesseract helyett: a számsort számjegyenként cellákra vágja, és az órához tárolt számjegy-mintákhoz hasonlítja; az ML Kit marad kontrollnak, ahol a tanult motor nem biztos.
-- A minták az elfogadott leolvasásokból tanulódnak magától; az átforduló számjegyek állapotai is külön mintaként betaníthatók.
-- Új képernyő: Beállítások > Tanult számjegyek (mintatár, tanítás a korábbi leolvasásokból, cellák megnézése és javítása, minták törlése); kapcsoló a használathoz.
-- A tanult minták az adatbázisban vannak (séma 10), és a mentés/visszaállítás is viszi őket.
-- A Tesseract (plugin, nyelvi adatok, diagnosztika, motorválasztó) kikerült az appból; a próbanapló a tanult illesztés cellánkénti hasonlóságát is tartalmazza.
+- Élő beolvasás: a kamera képén gördülő számlap (fekete egész, piros tizedes dobok) mutatja, mit olvasott a program; a változó, bizonytalan dobot sárga keret jelzi, ha a képkockák nem egyeznek.
+- Új Elfogadom gomb az élő számlap mellett: ha a látott érték jó, egy gombnyomással kész a beolvasás, nem kell megvárni a további egyező olvasatokat.
+- Gyors fénykép (automata felismerés nélkül) is alapos olvasást kap egyetlen képből: előbb a beállított hangolás és a tanult sablonok, ha ez nem ad teljes számjegyszámú olvasatot, akkor az alap többváltozatos mód és a szétvágás nélküli sor is, a végén a leggyakoribb érték.

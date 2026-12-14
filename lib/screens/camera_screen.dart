@@ -9,9 +9,11 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../app_state.dart';
+import '../models.dart';
 import '../services/consensus.dart';
 import '../services/image_prep.dart';
 import '../services/scan_feedback.dart';
+import '../widgets/odometer_view.dart';
 
 /// A kameranézet eredménye: a teljes fotó és (ha keretből készült) a számsor helye.
 class CaptureResult {
@@ -66,6 +68,12 @@ class _CameraScreenState extends State<CameraScreen>
   final List<_Vote> _votes = [];
   double? _detectedSplit; // az automatikusan talált fekete / piros határ
   String _liveText = 'Tartsd stabilan a számsort a keretben';
+
+  // A számlap-nézet: az utolsó felismert olvasat számjegyei, a bizonytalan dobok és a frissesség.
+  Meter? _shownMeter;
+  String? _shownDigits;
+  Set<int> _unsure = {};
+  bool _stale = false;
 
   /// A keret magassága / szélessége (fektetett téglalap).
   static const double _aspect = 0.30;
@@ -228,7 +236,12 @@ class _CameraScreenState extends State<CameraScreen>
   void _resetVotes() {
     _clearVotes();
     if (mounted) {
-      setState(() => _liveText = 'Tartsd stabilan a számsort a keretben');
+      setState(() {
+        _liveText = 'Tartsd stabilan a számsort a keretben';
+        _shownDigits = null;
+        _unsure = {};
+        _stale = false;
+      });
     }
   }
 
@@ -308,6 +321,7 @@ class _CameraScreenState extends State<CameraScreen>
 
     if (sample.blurry) {
       _deleteQuiet(shot.path);
+      setState(() => _stale = true);
       setState(() => _liveText =
           'Életlen kép (élesség ${sample.sharpness?.round()} / ${app.settings.sharpMin}). '
           'Tartsd mozdulatlanul, vagy menj kicsit távolabb.');
@@ -323,7 +337,10 @@ class _CameraScreenState extends State<CameraScreen>
     final meter = app.meterById(sample.meterId);
     if (sample.value == null || meter == null) {
       _deleteQuiet(shot.path);
-      setState(() => _liveText = 'Nem látok számot: menj közelebb, vagy javíts a fényen');
+      setState(() {
+        _stale = true;
+        _liveText = 'Nem látok számot: menj közelebb, vagy javíts a fényen';
+      });
       return;
     }
 
@@ -337,6 +354,7 @@ class _CameraScreenState extends State<CameraScreen>
     while (_votes.length > window) {
       _deleteQuiet(_votes.removeAt(0).path);
     }
+    _showVote(meter);
     final outcome = evaluateVotes(
       [for (final v in _votes) v.units],
       need: need,
@@ -360,6 +378,77 @@ class _CameraScreenState extends State<CameraScreen>
                 value: outcome.units / scale, meterId: chosen.meterId));
       }
     }
+  }
+
+  /// Az utolsó olvasat kirajzolása a számlapon; a bizonytalan dobok az előző olvasattól eltérők.
+  void _showVote(Meter meter) {
+    if (_votes.isEmpty || !mounted) return;
+    String digitsOf(int units) {
+      final v = units / pow(10, meter.decDigits);
+      final d = meter.splitDigits(v.toDouble());
+      return d.integer + d.decimal;
+    }
+
+    final cur = digitsOf(_votes.last.units);
+    final unsure = <int>{};
+    if (_votes.length > 1) {
+      final prev = digitsOf(_votes[_votes.length - 2].units);
+      for (var i = 0; i < cur.length && i < prev.length; i++) {
+        if (cur[i] != prev[i]) unsure.add(i);
+      }
+    }
+    setState(() {
+      _shownMeter = meter;
+      _shownDigits = cur;
+      _unsure = unsure;
+      _stale = false;
+    });
+  }
+
+  /// Az éppen látott olvasat elfogadása: a beolvasás azonnal kész, nem vár a többi egyezésre.
+  void _acceptNow() {
+    if (_done || _votes.isEmpty) return;
+    final app = context.read<AppState>();
+    final chosen = _votes.last;
+    final meter = app.meterById(chosen.meterId);
+    if (meter == null) return;
+    _votes.removeLast(); // ez a kép lesz a fotó, nem töröljük
+    _done = true;
+    unawaited(ScanFeedback.success(app.settings));
+    _clearVotes();
+    _saveFrame();
+    Navigator.pop(
+        context,
+        CaptureResult(chosen.path, chosen.crop,
+            value: chosen.units / pow(10, meter.decDigits), meterId: chosen.meterId));
+  }
+
+  /// A számlap panel: a felismert számjegyek dobokon, és az Elfogadom gomb.
+  Widget _livePanel() {
+    final app = context.read<AppState>();
+    final m = _shownMeter ?? (_lockedMeterId == null ? null : app.meterById(_lockedMeterId));
+    if (!_live || m == null) return const SizedBox.shrink();
+    final can = _votes.isNotEmpty && _shownDigits != null && !_done;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+      child: Row(children: [
+        Expanded(
+          child: OdometerView(
+            intDigits: m.intDigits,
+            decDigits: m.decDigits,
+            digits: _shownDigits,
+            unsure: _unsure,
+            stale: _stale,
+          ),
+        ),
+        const SizedBox(width: 10),
+        FilledButton.icon(
+          onPressed: can ? _acceptNow : null,
+          icon: const Icon(Icons.check),
+          label: const Text('Elfogadom'),
+        ),
+      ]),
+    );
   }
 
   static ResolutionPreset _preset(String s) => switch (s) {
@@ -644,6 +733,7 @@ class _CameraScreenState extends State<CameraScreen>
                         : const CircularProgressIndicator(color: Colors.white)),
               ),
             ),
+            _livePanel(),
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 4, 24, 0),
               child: Row(

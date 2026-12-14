@@ -427,7 +427,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       final local = useAgreed
           ? LocalOcrResult(agreedValue, 'live')
           : cropFile != null
-              ? await LocalOcr.read(cropFile.path, meter,
+              ? await LocalOcr.readThorough(cropFile.path, meter,
                   enhance: settings.enhanceOcr,
                   tuning: settings.ocrTuning,
                   learned: settings.digitMatcher,
