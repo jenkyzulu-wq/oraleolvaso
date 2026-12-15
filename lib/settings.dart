@@ -102,6 +102,9 @@ class Settings {
   String camResolution; // medium | high | veryHigh | ultraHigh | max
   int storeMaxSide; // a mentett kép hosszabb oldala (képpont)
   bool learnDigits; // tanulás a kézi javításokból
+  bool maxJumpOn; // felső korlát az olvasatra (ésszerű növekedés)
+  double maxJumpFactor; // a napi átlag hányszorosa lehet legfeljebb a növekedés
+  double maxJumpFixed; // fix legnagyobb növekedés (0 = automatikus)
   bool digitMatcher; // tanult számjegy-sablonok (sablonillesztés) az ML Kit mellett
   int p1IntervalSec; // a P1 pillanatnyi értékek frissítési ideje
   int liveIntervalMs; // szünet két élő mintavétel között
@@ -118,9 +121,10 @@ class Settings {
 
   // Megjelenés
   String themeMode; // system | light | dark
+  int themeVer; // téma-migráció: 1 = a Mérőóra színvilág és az Agyag stílus az alap
   int paletteIndex;
   bool amoled;
-  String controlStyle; // modern | simple | raised | inset | glossy | retro
+  String controlStyle; // modern | simple | raised | inset | glossy | retro | steampunk | clay
 
   // A kameranézet keretének utolsó helyzete (a nézet méretéhez viszonyított törtek)
   double frameCx;
@@ -147,6 +151,9 @@ class Settings {
     this.p1IntervalSec = 5,
     this.learnDigits = true,
     this.digitMatcher = true,
+    this.maxJumpOn = true,
+    this.maxJumpFactor = 4,
+    this.maxJumpFixed = 0,
     this.exposureEv = 0,
     this.camResolution = 'ultraHigh',
     this.storeMaxSide = 1200,
@@ -165,7 +172,8 @@ class Settings {
     this.feedbackVibrate = true,
     this.feedbackBeep = true,
     this.themeMode = 'system',
-    this.paletteIndex = 0,
+    this.themeVer = 1,
+    this.paletteIndex = 8, // Mérőóra (a nyitóképernyő színei)
     this.amoled = false,
     this.controlStyle = 'modern',
     this.frameCx = 0.5,
@@ -212,6 +220,9 @@ class Settings {
         'p1IntervalSec': p1IntervalSec,
         'learnDigits': learnDigits,
         'digitMatcher': digitMatcher,
+        'maxJumpOn': maxJumpOn,
+        'maxJumpFactor': maxJumpFactor,
+        'maxJumpFixed': maxJumpFixed,
         'camResolution': camResolution,
         'exposureEv': exposureEv,
         'storeMaxSide': storeMaxSide,
@@ -230,6 +241,7 @@ class Settings {
         'feedbackVibrate': feedbackVibrate,
         'feedbackBeep': feedbackBeep,
         'themeMode': themeMode,
+        'themeVer': themeVer,
         'paletteIndex': paletteIndex,
         'amoled': amoled,
         'controlStyle': controlStyle,
@@ -265,6 +277,9 @@ class Settings {
         storeMaxSide: ((j['storeMaxSide'] as num?)?.toInt() ?? 1200).clamp(400, 3000).toInt(),
         learnDigits: (j['learnDigits'] as bool?) ?? true,
         digitMatcher: (j['digitMatcher'] as bool?) ?? true,
+        maxJumpOn: (j['maxJumpOn'] as bool?) ?? true,
+        maxJumpFactor: ((j['maxJumpFactor'] as num?) ?? 4).toDouble(),
+        maxJumpFixed: ((j['maxJumpFixed'] as num?) ?? 0).toDouble(),
         githubRepo: (j['githubRepo'] as String?) ?? '',
         weatherLat: (j['weatherLat'] as num?)?.toDouble(),
         weatherLon: (j['weatherLon'] as num?)?.toDouble(),
@@ -283,9 +298,10 @@ class Settings {
         statDays: ((j['statDays'] as num?)?.toInt() ?? 30).clamp(1, 36500).toInt(),
         liveAgree: ((j['liveAgree'] as num?)?.toInt() ?? 3).clamp(2, 6).toInt(),
         themeMode: (j['themeMode'] as String?) ?? 'system',
-        paletteIndex: (j['paletteIndex'] as int?) ?? 0,
+        themeVer: 1,
+        paletteIndex: ((j['themeVer'] as int?) ?? 0) < 1 ? 8 : ((j['paletteIndex'] as int?) ?? 8),
         amoled: (j['amoled'] as bool?) ?? false,
-        controlStyle: (j['controlStyle'] as String?) ?? 'modern',
+        controlStyle: ((j['themeVer'] as int?) ?? 0) < 1 ? 'clay' : ((j['controlStyle'] as String?) ?? 'clay'),
         frameCx: (j['frameCx'] as num?)?.toDouble() ?? 0.5,
         frameCy: (j['frameCy'] as num?)?.toDouble() ?? 0.5,
         frameW: (j['frameW'] as num?)?.toDouble() ?? 0.88,

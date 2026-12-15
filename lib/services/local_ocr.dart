@@ -204,9 +204,14 @@ class LocalOcr {
   static bool _splitOk(String di, String dd, Meter m) =>
       di.length >= max(1, m.intDigits - 1) && di.length <= m.intDigits && dd.length == m.decDigits;
 
-  static LocalOcrResult _atLeast(LocalOcrResult r, double? minValue) {
-    if (minValue == null || r.value == null) return r;
-    return r.value! >= minValue - 1e-9 ? r : LocalOcrResult(null, r.raw, split: r.split);
+  /// Az olvasat megfelel-e az elfogadható tartománynak: nem kisebb az utolsó elfogadott
+  /// értéknél, és nem nagyobb a [maxValue]-nál (ésszerű növekedés).
+  static bool inRange(double v, double? minValue, double? maxValue) =>
+      (minValue == null || v >= minValue - 1e-9) && (maxValue == null || v <= maxValue + 1e-9);
+
+  static LocalOcrResult _atLeast(LocalOcrResult r, double? minValue, [double? maxValue]) {
+    if (r.value == null || inRange(r.value!, minValue, maxValue)) return r;
+    return LocalOcrResult(null, r.raw, split: r.split);
   }
 
   static String digitsOnly(OcrText o) => o.text.replaceAll(RegExp(r'[^0-9]'), '');
@@ -243,16 +248,19 @@ class LocalOcr {
       /// Az óra utolsó elfogadott értéke: ennél kisebb olvasatot nem fogadunk el.
       double? minValue,
 
+      /// Az elfogadható legnagyobb érték (az utolsó elfogadott érték + ésszerű növekedés).
+      double? maxValue,
+
       /// A tanult számjegy-illesztő használata az ML Kit mellett.
       bool learned = true,
 
       /// Igaz, ha a [path] a kivágott számsor (a tanult illesztő csak ilyenen működik).
       bool cropped = true}) async {
     final ml = await _readMl(path, meter,
-        enhance: enhance, tuning: tuning, trace: trace, minValue: minValue);
+        enhance: enhance, tuning: tuning, trace: trace, minValue: minValue, maxValue: maxValue);
     if (!learned || !cropped || meter == null || meter.id == null) return ml;
     try {
-      return await _withLearned(path, meter, ml, trace, minValue);
+      return await _withLearned(path, meter, ml, trace, minValue, maxValue);
     } catch (e) {
       trace?.add({'part': 'tanult illesztés', 'hiba': '$e'});
       return ml;
@@ -268,6 +276,7 @@ class LocalOcr {
       OcrTuning tuning = const OcrTuning(),
       List<Map<String, dynamic>>? trace,
       double? minValue,
+      double? maxValue,
       bool learned = true,
       bool cropped = true}) async {
     final total = meter == null ? null : meter.intDigits + meter.decDigits;
@@ -284,7 +293,7 @@ class LocalOcr {
       final key = '${jsonEncode(t.toJson())}|$enh';
       if (!seen.add(key)) continue;
       final r = await read(path, meter,
-          enhance: enh, tuning: t, trace: trace, minValue: minValue, learned: learned, cropped: cropped);
+          enhance: enh, tuning: t, trace: trace, minValue: minValue, maxValue: maxValue, learned: learned, cropped: cropped);
       trace?.add({'part': 'alapos olvasás', 'módszer': name, 'érték': r.value, 'nyers': r.raw, 'teljes': good(r)});
       if (good(r)) return r;
       tried.add(r);
@@ -301,7 +310,7 @@ class LocalOcr {
   /// Az ML Kit olvasatának összevetése a tanult sablonokkal. Ahol a tanult motor biztos
   /// (elég hasonló és egyértelmű minta), az ő számjegye számít, máshol az ML Kité.
   static Future<LocalOcrResult> _withLearned(String path, Meter meter, LocalOcrResult ml,
-      List<Map<String, dynamic>>? trace, double? minValue) async {
+      List<Map<String, dynamic>>? trace, double? minValue, double? maxValue) async {
     final total = meter.intDigits + meter.decDigits;
     final samples = await DigitStore.samples(meter.id!);
     if (samples.length < DigitMatcher.minSamples) {
@@ -356,8 +365,8 @@ class LocalOcr {
     }
     final digits = buf.toString();
     final value = meter.fromDigits(digits.substring(0, meter.intDigits), digits.substring(meter.intDigits));
-    if (minValue != null && value < minValue - 1e-9) {
-      trace?.add({'part': 'tanult illesztés', 'megjegyzés': 'a tanult olvasat kisebb az utolsó elfogadottnál, az ML Kit marad'});
+    if (!inRange(value, minValue, maxValue)) {
+      trace?.add({'part': 'tanult illesztés', 'megjegyzés': 'a tanult olvasat kívül esik az elfogadható tartományon, az ML Kit marad'});
       return LocalOcrResult(ml.value, ml.raw, split: ml.split, source: ml.source, learned: raw.toString());
     }
     return LocalOcrResult(value, digits,
@@ -368,10 +377,11 @@ class LocalOcr {
       {bool enhance = false,
       OcrTuning tuning = const OcrTuning(),
       List<Map<String, dynamic>>? trace,
-      double? minValue}) async {
+      double? minValue,
+      double? maxValue}) async {
     if (!enhance || meter == null) {
       final r = digitsFrom(await recognize(path), meter);
-      return _atLeast(r, minValue);
+      return _atLeast(r, minValue, maxValue);
     }
 
     void log(String part, List<EngineRun> runs) {
@@ -495,9 +505,15 @@ class LocalOcr {
         }
       }
       var results = [for (final t in voters) digitsFrom(t, meter)];
-      if (minValue != null) {
-        final okOnes = [for (final r in results) if (r.value != null && r.value! >= minValue - 1e-9) r];
-        trace?.add({'part': 'monoton ellenőrzés', 'minValue': minValue, 'megmaradt': okOnes.length, 'összes': results.length});
+      if (minValue != null || maxValue != null) {
+        final okOnes = [for (final r in results) if (r.value != null && inRange(r.value!, minValue, maxValue)) r];
+        trace?.add({
+          'part': 'ésszerűségi ellenőrzés',
+          'min': minValue,
+          'max': maxValue,
+          'megmaradt': okOnes.length,
+          'összes': results.length
+        });
         results = okOnes;
       }
       if (results.isEmpty) return LocalOcrResult(null, '', split: usedSplit);

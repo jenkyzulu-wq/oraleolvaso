@@ -445,6 +445,50 @@ class _SettingsScreenState extends State<SettingsScreen> {
               app.saveSettings();
             },
           ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Ésszerű növekedés korlátja'),
+            subtitle: const Text(
+                'Az olvasat nem lehet kisebb az utolsó elfogadott értéknél, és nem lehet sokkal nagyobb sem: '
+                'egy 1450,015 utáni 66666,444 tévedés. Ami kívül esik, azt eldobja.'),
+            value: s.maxJumpOn,
+            onChanged: (v) {
+              setState(() => s.maxJumpOn = v);
+              app.saveSettings();
+            },
+          ),
+          if (s.maxJumpOn) ...[
+            Text('Automatikus korlát: a napi átlag ${s.maxJumpFactor.toStringAsFixed(1).replaceAll('.', ',')}-szorosa az eltelt napokra'),
+            Slider(
+              min: 2,
+              max: 10,
+              divisions: 16,
+              label: s.maxJumpFactor.toStringAsFixed(1),
+              value: s.maxJumpFactor.clamp(2, 10).toDouble(),
+              onChanged: (v) => setState(() => s.maxJumpFactor = v),
+              onChangeEnd: (_) => app.saveSettings(),
+            ),
+            TextFormField(
+              initialValue: s.maxJumpFixed > 0 ? '${s.maxJumpFixed}'.replaceAll('.', ',') : '',
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                labelText: 'Fix legnagyobb növekedés (mértékegység, üres = automatikus)',
+                helperText: 'Ha kitöltöd, az utolsó elfogadott érték + ez a legnagyobb elfogadott olvasat. '
+                    'Az automatikus korlát legalább 1 egység, és csak 2 jóváhagyott leolvasás után működik.',
+                helperMaxLines: 3,
+              ),
+              onChanged: (v) {
+                final n = double.tryParse(v.trim().replaceAll(',', '.'));
+                s.maxJumpFixed = (n != null && n > 0) ? n : 0;
+              },
+              onEditingComplete: () {
+                app.saveSettings();
+                FocusScope.of(context).unfocus();
+              },
+              onTapOutside: (_) => app.saveSettings(),
+            ),
+            const SizedBox(height: 8),
+          ],
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.school_outlined),

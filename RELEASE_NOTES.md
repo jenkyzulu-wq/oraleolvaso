@@ -1,3 +1,4 @@
-- Élő beolvasás: a kamera képén gördülő számlap (fekete egész, piros tizedes dobok) mutatja, mit olvasott a program; a változó, bizonytalan dobot sárga keret jelzi, ha a képkockák nem egyeznek.
-- Új Elfogadom gomb az élő számlap mellett: ha a látott érték jó, egy gombnyomással kész a beolvasás, nem kell megvárni a további egyező olvasatokat.
-- Gyors fénykép (automata felismerés nélkül) is alapos olvasást kap egyetlen képből: előbb a beállított hangolás és a tanult sablonok, ha ez nem ad teljes számjegyszámú olvasatot, akkor az alap többváltozatos mód és a szétvágás nélküli sor is, a végén a leggyakoribb érték.
+- Új alapértelmezett téma a nyitóképernyő színvilágával és formavilágával: „Mérőóra” színvilág (meleg krém felületek, barack- és rózsaszínek, a számlap piros dobjainak pirosa, espresszóbarna szöveg, a vízóra kékje harmadlagos színként), világos és sötét változattal.
+- Új „Agyag (mérőóra)” kezelőelem-stílus: puha, nagy sugarú kártyák és gombok, finom fényes felső él, meleg, lágy árnyék.
+- A téma egyszeri átállással lett az alap a meglévő telepítésen is; a Beállítások > Megjelenés alatt bármikor visszaváltható a korábbi színvilágra és stílusra.
+- A publish.ps1 bekéri az új verziót (Enter = patch emelés), a verziószámot a publish_state mappában tárolja (nem vész el a forráscsere miatt), és a kiadásba csak az előző kiadás óta új RELEASE_NOTES.md sorok kerülnek.

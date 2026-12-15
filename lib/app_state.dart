@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:collection';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
@@ -313,6 +314,33 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     return best;
   }
 
+  /// Az elfogadható legnagyobb érték az óránál: az utolsó elfogadott érték + ésszerű növekedés.
+  /// Fix érték esetén a beállított növekedés, különben az utolsó leolvasások napi átlagának
+  /// [Settings.maxJumpFactor]-szorosa az eltelt napokra (legalább 1 egység). Ha nincs elég
+  /// előzmény az átlaghoz, nincs felső korlát.
+  double? maxPlausibleValue(Meter? m, {DateTime? before, int? excludeId}) {
+    if (m == null || m.id == null || !settings.maxJumpOn) return null;
+    final last = lastConfirmed(m.id, before: before, excludeId: excludeId);
+    if (last == null) return null;
+    if (settings.maxJumpFixed > 0) return last.value! + settings.maxJumpFixed;
+    final hist = <Reading>[
+      for (final r in readings)
+        if (r.meterId == m.id &&
+            r.confirmed &&
+            r.value != null &&
+            r.id != excludeId &&
+            (before == null || r.takenAt.isBefore(before)))
+          r
+    ]..sort((a, b) => a.takenAt.compareTo(b.takenAt));
+    if (hist.length < 2) return null;
+    final recent = hist.length > 10 ? hist.sublist(hist.length - 10) : hist;
+    final days = recent.last.takenAt.difference(recent.first.takenAt).inMinutes / 1440.0;
+    if (days < 0.5) return null;
+    final perDay = max(0.0, (recent.last.value! - recent.first.value!) / days);
+    final elapsed = max(1.0, (before ?? DateTime.now()).difference(last.takenAt).inMinutes / 1440.0);
+    return last.value! + max(1.0, perDay * settings.maxJumpFactor * elapsed);
+  }
+
   // ---- Beállítások ----
   Future<void> saveSettings() async {
     await settings.save();
@@ -431,7 +459,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
                   enhance: settings.enhanceOcr,
                   tuning: settings.ocrTuning,
                   learned: settings.digitMatcher,
-                  minValue: meter == null ? null : lastConfirmed(meter.id)?.value)
+                  minValue: meter == null ? null : lastConfirmed(meter.id)?.value,
+                  maxValue: maxPlausibleValue(meter))
               : LocalOcr.digitsFrom(fullText, meter);
       final fixed =
           useAgreed ? (value: local.value, fix: null as String?) : await _applyLearned(meter, local.value);
@@ -554,7 +583,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         enhance: settings.enhanceOcr,
         tuning: settings.ocrTuning,
         learned: settings.digitMatcher,
-        minValue: lastConfirmed(meter.id)?.value);
+        minValue: lastConfirmed(meter.id)?.value,
+        maxValue: maxPlausibleValue(meter));
     final fixed = await _applyLearned(meter, local.value);
     return LiveSample(meter.id, fixed.value, local.raw,
         sharpness: sharp, brightness: bright, split: local.split);
@@ -574,7 +604,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
                 tuning: settings.ocrTuning,
                 learned: settings.digitMatcher,
                 cropped: r.imageIsCrop,
-                minValue: lastConfirmed(meter.id, before: r.takenAt, excludeId: r.id)?.value);
+                minValue: lastConfirmed(meter.id, before: r.takenAt, excludeId: r.id)?.value,
+                maxValue: maxPlausibleValue(meter, before: r.takenAt, excludeId: r.id));
         final fixed = await _applyLearned(meter, local.value);
         r.localValue = fixed.value;
         r.localRaw = local.raw;

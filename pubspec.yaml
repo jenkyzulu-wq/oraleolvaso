@@ -1,7 +1,7 @@
 name: meter_reader
 description: Gáz- és vízóra leolvasó, offline-first, szerkeszthető AI végponttal.
 publish_to: none
-version: 0.7.6+10
+version: 0.7.7+707
 
 environment:
   sdk: ">=3.3.0 <4.0.0"

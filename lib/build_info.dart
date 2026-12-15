@@ -2,10 +2,10 @@
 const String _buildRaw = String.fromEnvironment('BUILD_TIME');
 
 /// A forráskód (ez a csomag) összeállításának időpontja, a csomagoláskor kerül ide.
-const String kSourceStamp = '2026.12.14 16:49';
+const String kSourceStamp = '2026.12.15 21:16';
 
 /// Az alkalmazás verziója (a pubspec.yaml version mezőjével egyezik).
-const String kAppVersion = '0.7.6';
+const String kAppVersion = '0.7.7';
 
 /// A fordítás dátuma és ideje szövegként.
 String get buildTimeText =>

@@ -13,11 +13,75 @@ const List<({String name, Color color})> kPalettes = [
   (name: 'Narancs', color: Color(0xFFF4511E)),
   (name: 'Borostyán', color: Color(0xFFFFA000)),
   (name: 'Zöld', color: Color(0xFF43A047)),
+  (name: 'Mérőóra', color: Color(0xFFB8454A)),
 ];
+
+/// A „Mérőóra” színvilág indexe: a nyitóképernyő krém, barackszín, rózsaszín és pirosas színei.
+const int kMeterPalette = 8;
+
+/// A nyitóképernyő színeiből kézzel megírt színséma: meleg krém felületek, rózsás-piros
+/// kiemelés (a számlap piros dobjai), espresszóbarna szöveg és a vízóra kékje harmadlagosként.
+ColorScheme meterScheme(Brightness b) {
+  final base = ColorScheme.fromSeed(seedColor: const Color(0xFFB8454A), brightness: b);
+  if (b == Brightness.light) {
+    return base.copyWith(
+      primary: const Color(0xFFB8454A),
+      onPrimary: Colors.white,
+      primaryContainer: const Color(0xFFF6D2CB),
+      onPrimaryContainer: const Color(0xFF4A1E1E),
+      secondary: const Color(0xFF5D413D),
+      onSecondary: Colors.white,
+      secondaryContainer: const Color(0xFFEBD9C7),
+      onSecondaryContainer: const Color(0xFF3A2724),
+      tertiary: const Color(0xFF2F5D9E),
+      onTertiary: Colors.white,
+      tertiaryContainer: const Color(0xFFD5E3F7),
+      onTertiaryContainer: const Color(0xFF0F2A50),
+      surface: const Color(0xFFF8EEDD),
+      onSurface: const Color(0xFF3B2A27),
+      onSurfaceVariant: const Color(0xFF6B524D),
+      surfaceContainerLowest: const Color(0xFFFFFAF0),
+      surfaceContainerLow: const Color(0xFFFBF1E0),
+      surfaceContainer: const Color(0xFFF3E2CD),
+      surfaceContainerHigh: const Color(0xFFEDD8C3),
+      surfaceContainerHighest: const Color(0xFFE6CDB9),
+      outline: const Color(0xFFA5857D),
+      outlineVariant: const Color(0xFFDCC1B3),
+      surfaceTint: Colors.transparent,
+    );
+  }
+  return base.copyWith(
+    primary: const Color(0xFFF0968F),
+    onPrimary: const Color(0xFF4A1414),
+    primaryContainer: const Color(0xFF8E2F33),
+    onPrimaryContainer: const Color(0xFFFFDAD5),
+    secondary: const Color(0xFFD9B8A7),
+    onSecondary: const Color(0xFF3A2724),
+    secondaryContainer: const Color(0xFF5D413D),
+    onSecondaryContainer: const Color(0xFFF5E6D3),
+    tertiary: const Color(0xFFA9C7F5),
+    onTertiary: const Color(0xFF0F2A50),
+    tertiaryContainer: const Color(0xFF2F4F7E),
+    onTertiaryContainer: const Color(0xFFD5E3F7),
+    surface: const Color(0xFF2A1D1B),
+    onSurface: const Color(0xFFF5E6D3),
+    onSurfaceVariant: const Color(0xFFD7BFB4),
+    surfaceContainerLowest: const Color(0xFF201513),
+    surfaceContainerLow: const Color(0xFF2F211F),
+    surfaceContainer: const Color(0xFF382826),
+    surfaceContainerHigh: const Color(0xFF433230),
+    surfaceContainerHighest: const Color(0xFF4F3B38),
+    outline: const Color(0xFF9C8179),
+    outlineVariant: const Color(0xFF54413D),
+    surfaceTint: Colors.transparent,
+  );
+}
 
 ThemeData buildTheme(Settings s, Brightness brightness) {
   final index = s.paletteIndex.clamp(0, kPalettes.length - 1).toInt();
-  var scheme = ColorScheme.fromSeed(seedColor: kPalettes[index].color, brightness: brightness);
+  var scheme = index == kMeterPalette
+      ? meterScheme(brightness)
+      : ColorScheme.fromSeed(seedColor: kPalettes[index].color, brightness: brightness);
   if (brightness == Brightness.dark && s.amoled) {
     scheme = scheme.copyWith(
       surface: Colors.black,
@@ -51,14 +115,14 @@ ThemeData buildTheme(Settings s, Brightness brightness) {
   }
   final fieldRadius = BorderRadius.circular(cs.fieldRadius);
   final btnShape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(cs.buttonRadius));
-  final fancy = cs == ControlStyle.raised || cs == ControlStyle.glossy || steam;
+  final fancy = cs == ControlStyle.raised || cs == ControlStyle.glossy || cs == ControlStyle.clay || steam;
   final outlinedFields = cs == ControlStyle.simple || cs == ControlStyle.retro || steam;
   final fieldBorderColor = cs == ControlStyle.retro ? scheme.onSurface : scheme.outline;
   OutlineInputBorder fb(Color c, double w) => OutlineInputBorder(
       borderRadius: fieldRadius, borderSide: BorderSide(color: c, width: w));
   // Gomb háttere a stílus szerint (színátmenet / fény / árnyék).
   Widget Function(BuildContext, Set<WidgetState>, Widget?)? filledBg;
-  if (cs == ControlStyle.raised || cs == ControlStyle.glossy || cs == ControlStyle.inset || steam) {
+  if (cs == ControlStyle.raised || cs == ControlStyle.glossy || cs == ControlStyle.inset || cs == ControlStyle.clay || steam) {
     filledBg = (context, states, child) {
       if (states.contains(WidgetState.disabled)) return child ?? const SizedBox.shrink();
       final p = scheme.primary;
@@ -78,6 +142,11 @@ ThemeData buildTheme(Settings s, Brightness brightness) {
           colors = pressed
               ? [const Color(0xFF8A5A1E), const Color(0xFFD9A441)]
               : [const Color(0xFFE9C26A), kBrass, const Color(0xFF8A5A1E)];
+        case ControlStyle.clay:
+          colors = pressed
+              ? [Color.lerp(p, Colors.black, 0.12)!, p]
+              : [Color.lerp(p, Colors.white, 0.22)!, p, Color.lerp(p, Colors.black, 0.10)!];
+          stops = pressed ? null : const [0.0, 0.5, 1.0];
         case ControlStyle.inset:
           colors = [Color.lerp(p, Colors.black, 0.3)!, p];
           stops = const [0.0, 0.5];
@@ -92,9 +161,11 @@ ThemeData buildTheme(Settings s, Brightness brightness) {
           gradient: LinearGradient(
               begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: colors, stops: stops),
           border: steam ? Border.all(color: kLeather, width: 2) : null,
-          boxShadow: (cs == ControlStyle.raised || steam) && !pressed
-              ? const [BoxShadow(color: Color(0x55000000), blurRadius: 6, offset: Offset(2, 4))]
-              : null,
+          boxShadow: cs == ControlStyle.clay && !pressed
+              ? [BoxShadow(color: p.withValues(alpha: 0.35), blurRadius: 14, offset: const Offset(0, 6))]
+              : (cs == ControlStyle.raised || steam) && !pressed
+                  ? const [BoxShadow(color: Color(0x55000000), blurRadius: 6, offset: Offset(2, 4))]
+                  : null,
         ),
         child: child,
       );
@@ -124,7 +195,9 @@ ThemeData buildTheme(Settings s, Brightness brightness) {
       color: scheme.surfaceContainerLow,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(cs.cardRadius),
-        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+        side: cs == ControlStyle.clay
+            ? BorderSide.none
+            : BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5)),
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(

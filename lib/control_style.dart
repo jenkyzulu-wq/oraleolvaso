@@ -8,7 +8,8 @@ enum ControlStyle {
   inset('Süllyesztett', Icons.vertical_align_bottom),
   glossy('Csillogó', Icons.flare),
   retro('Retro', Icons.border_style),
-  steampunk('Steampunk', Icons.settings);
+  steampunk('Steampunk', Icons.settings),
+  clay('Agyag (mérőóra)', Icons.bubble_chart);
 
   final String label;
   final IconData icon;
@@ -29,6 +30,7 @@ enum ControlStyle {
         ControlStyle.glossy => 24,
         ControlStyle.retro => 2,
         ControlStyle.steampunk => 10,
+        ControlStyle.clay => 26,
       };
 
   double get buttonRadius => switch (this) {
@@ -39,6 +41,7 @@ enum ControlStyle {
         ControlStyle.glossy => 100,
         ControlStyle.retro => 2,
         ControlStyle.steampunk => 8,
+        ControlStyle.clay => 100,
       };
 
   double get fieldRadius => switch (this) {
@@ -49,6 +52,7 @@ enum ControlStyle {
         ControlStyle.glossy => 18,
         ControlStyle.retro => 2,
         ControlStyle.steampunk => 8,
+        ControlStyle.clay => 18,
       };
 }
 
@@ -153,6 +157,23 @@ BoxDecoration controlDecoration(ControlStyle style, ColorScheme scheme, Color ba
         border: Border.all(color: kBrass, width: 3),
         boxShadow: const [BoxShadow(color: Color(0x88000000), blurRadius: 6, offset: Offset(2, 3))],
       );
+    case ControlStyle.clay:
+      // puha, agyagszerű felület: finom fényes felső él, meleg, nagy sugarú árnyék
+      return BoxDecoration(
+        borderRadius: r,
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [_mix(base, Colors.white, dark ? 0.06 : 0.45), base],
+        ),
+        border: Border.all(color: Colors.white.withValues(alpha: dark ? 0.08 : 0.7), width: 1.2),
+        boxShadow: [
+          BoxShadow(
+              color: (dark ? Colors.black : const Color(0xFF8C4A44)).withValues(alpha: dark ? 0.5 : 0.18),
+              blurRadius: 18,
+              offset: const Offset(0, 8)),
+        ],
+      );
     case ControlStyle.retro:
       return BoxDecoration(
         color: base,
@@ -187,6 +208,8 @@ class StyledCard extends StatelessWidget {
     // Retro/domború árnyékhoz hely kell a margóban.
     final defMargin = (style == ControlStyle.raised || style == ControlStyle.retro)
         ? const EdgeInsets.fromLTRB(2, 6, 8, 10)
+        : style == ControlStyle.clay
+            ? const EdgeInsets.fromLTRB(2, 5, 2, 12)
         : const EdgeInsets.symmetric(vertical: 5);
     return Padding(
       padding: margin ?? defMargin,

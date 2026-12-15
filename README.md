@@ -211,14 +211,14 @@ tag = verziószám, az `oraleolvaso-release.apk` feltöltve. Privát repót nem 
 ## Kiadás GitHubra (publish.ps1)
 
 A `publish.ps1` az `oraleolvaso` mappa mellett áll (egy könyvtárral kintebb), ezért nem kerül fel a GitHubra:
-`.\publish.ps1` (megkérdezi, kell-e verzióléptetés; megadható `none` / `patch` / `minor` / `major`, első alkalommal `.\publish.ps1 none tulaj/repo`):
+`.\publish.ps1` (bekéri az új verziót: Enter = patch emelés, vagy beírhatod, pl. `0.8.0`; megadható közvetlenül is: `.\publish.ps1 0.8.0`, `none` / `patch` / `minor` / `major`; első alkalommal `.\publish.ps1 0.8.0 tulaj/repo`):
 1. ellenőrzi a git / gh telepítését és bejelentkezést (`winget install --id Git.Git`, `winget install --id GitHub.cli`, `gh auth login`),
-2. a `RELEASE_NOTES.md` tartalmát veszi az újdonságok leírásának (ha üres, megáll),
-3. kérésre emeli a verziót (`pubspec.yaml`, `lib/build_info.dart`); ha a verzió (tag) már létezik, rákérdez a felülírásra,
+2. a `RELEASE_NOTES.md`-ből csak azokat a sorokat veszi az újdonságok leírásának, amelyek az előző kiadás óta újak (ha nincs új sor, megáll); az előző kiadás jegyzetét a `publish_state\notes_published.txt` őrzi,
+3. a jelenlegi verziót a `publish_state\version.txt` tárolja (a `publish.ps1` mellett, a projekten kívül, ezért a forráscsere nem írja felül); első futtatáskor a legutóbbi GitHub kiadásból olvassa ki, vagy megkérdezi. A `pubspec.yaml` és a `lib/build_info.dart` verzióját a script tölti ki; a gyártási szám a verzióból számolódik (major×10000 + minor×100 + patch). Ha a verzió (tag) már létezik, rákérdez a felülírásra,
 4. lefordítja a `build.bat`-tal; hiba esetén mindent visszaállít, és nem tölt fel semmit,
 5. frissíti a `CHANGELOG.md`-t, commitol, tagel (`vX.Y.Z`), feltölti a forrást,
 6. létrehozza a GitHub release-t az APK-val és a leírással (ezt keresi a Névjegy > Frissítés keresése),
-7. kiüríti a `RELEASE_NOTES.md`-t a következő kiadáshoz.
+7. elmenti a verziót és a kiadott jegyzetet a következő kiadáshoz.
 Alapból nyilvános repót hoz létre (a frissítés-kereső csak nyilvános repóval működik).
 
 ## Alkalmazásazonosító és aláírás
@@ -275,4 +275,6 @@ Az automatikus keresés legalább 10 különböző 100%-os beállításig folyta
 - Az élő beolvasás közben a kamera alatt a mérőóra számlapja látszik gördülő dobokkal: ezt olvasta a program az utolsó képkockából. A sárga keretes dob az előző képkockától eltér, vagyis bizonytalan.
 - Az **Elfogadom** gomb a látott értéket azonnal jóváhagyja, nem kell megvárni a beállított számú egyező olvasatot.
 - Ha csak lefényképezed (zárgomb), az érték akkor is egyetlen képből, több módszerrel áll elő: beállított hangolás + tanult sablonok, szükség esetén alap többváltozatos mód és szétvágás nélküli olvasás, végül a leggyakoribb érték.
+- **Ésszerű növekedés korlátja**: az olvasat nem lehet kisebb az utolsó elfogadott értéknél, és nem lehet nagyobb az utolsó érték + megengedett növekedésnél. Automatikus módban ez az utolsó (max. 10) jóváhagyott leolvasás napi átlagának többszöröse az eltelt napokra (Beállítások: 2–10x, alapérték 4x, legalább 1 egység); fix növekedés is megadható. Két jóváhagyott leolvasás kell az átlaghoz, addig nincs felső korlát.
+- **Mérőóra téma (alapértelmezett)**: a nyitóképernyő színeiből (krém, barack, rózsaszín, a számlap piros dobjai, espresszóbarna, a vízóra kékje) kézzel megírt színséma világos és sötét módban, az **Agyag (mérőóra)** kezelőelem-stílussal (puha, lekerekített, meleg árnyékú elemek). A Beállítások > Megjelenés alatt a többi színvilág és stílus továbbra is választható.
 
