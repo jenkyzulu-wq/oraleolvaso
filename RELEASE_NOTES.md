@@ -1,4 +1,8 @@
-- Új alapértelmezett téma a nyitóképernyő színvilágával és formavilágával: „Mérőóra” színvilág (meleg krém felületek, barack- és rózsaszínek, a számlap piros dobjainak pirosa, espresszóbarna szöveg, a vízóra kékje harmadlagos színként), világos és sötét változattal.
-- Új „Agyag (mérőóra)” kezelőelem-stílus: puha, nagy sugarú kártyák és gombok, finom fényes felső él, meleg, lágy árnyék.
-- A téma egyszeri átállással lett az alap a meglévő telepítésen is; a Beállítások > Megjelenés alatt bármikor visszaváltható a korábbi színvilágra és stílusra.
-- A publish.ps1 bekéri az új verziót (Enter = patch emelés), a verziószámot a publish_state mappában tárolja (nem vész el a forráscsere miatt), és a kiadásba csak az előző kiadás óta új RELEASE_NOTES.md sorok kerülnek.
+- Gyorsabb leolvasás: a tartomány (utolsó elfogadott érték .. legnagyobb ésszerű érték) alapján csak az utolsó néhány számjegy változhat, ezért a tanult sablonok csak ezeket a cellákat illesztik, több szálon; ha mind biztos és az érték a tartományban van, az ML Kit el sem indul.
+- Tartományra szűkített dekódolás az ML Kit olvasatán is: a magas helyiértékek tévesztése és az elveszett vezető nulla nem számít, az olvasat végéből és az óra fix előtagjából áll össze az érték.
+- Az ML Kit képváltozatai egyszerre indulnak (párhuzamos felismerés), a cellaillesztés cellánként több izolátumra oszlik. A próbanaplóban gyors olvasás bejegyzés mutatja az érintett cellákat és az időt.
+- A virtuális számlap azonnal megjelenik a kamera képernyőn, még az első olvasás előtt is, és a feltételezett kezdőszámjegyeket mutatja: ha van ésszerű tartomány, a fix előtagot (a bizonytalan számjegyek helyén –), különben az utolsó elfogadott érték halvány tippjét. Az Elfogadom gomb csak élő olvasáskor látszik.
+- Responzívabb élő olvasás: a képkockák feldolgozása átfed a következő felvétellel (legfeljebb 2 képkocka van folyamatban), nem kell megvárni az olvasást a következő kép elkészítéséhez.
+- A tanult sablonok olvasata tartomány nélkül is azonnal kész, ha minden számjegy biztos: az ML Kit megvárása nem kötelező. Az ML Kit háttérben fut kontrollként, és a számlap alatt jelzi, hogy egyezik-e vagy más értéket lát; az Elfogadom gomb az első olvasat után azonnal használható.
+- A tanult sablonok biztos olvasata többet ér a szavazásnál: eggyel kevesebb egyező olvasat is elég a kész beolvasáshoz.
+- Az automatikusan azonosított órát a program nem azonosítja újra minden képkockán (csak minden 6.-on), ez jelentősen gyorsítja a rögzítetlen órás beolvasást.

@@ -37,10 +37,16 @@ class LiveSample {
   /// Az élesség-ellenőrzés elutasította a mintát (nem történt felismerés).
   final bool blurry;
 
+  /// A tanult sablonok biztos olvasata (az ML Kit megvárása nélkül).
+  final bool fast;
+
+  /// Az ML Kit háttérben futó kontrollolvasása (az érték, vagy null), ha a gyors út olvasott.
+  final Future<double?>? control;
+
   /// A fekete / piros határ helye (a kivágás szélességének aránya), ha szétválasztva olvasott.
   final double? split;
   const LiveSample(this.meterId, this.value, this.raw,
-      {this.sharpness, this.brightness, this.blurry = false, this.split});
+      {this.sharpness, this.brightness, this.blurry = false, this.split, this.fast = false, this.control});
 }
 
 class AppState extends ChangeNotifier with WidgetsBindingObserver {
@@ -341,6 +347,19 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     return last.value! + max(1.0, perDay * settings.maxJumpFactor * elapsed);
   }
 
+  /// A feltételezett számlap az olvasás előtt: ha van ésszerű tartomány, a fix (nem változó)
+  /// kezdő számjegyek és `–` a bizonytalan farok; különben az utolsó elfogadott érték számjegyei
+  /// (`exact` = false: csak tipp); ha még nincs elfogadott érték, csupa `–`.
+  ({String digits, bool exact}) assumedDial(Meter m) {
+    final total = m.intDigits + m.decDigits;
+    final last = m.id == null ? null : lastConfirmed(m.id);
+    final lastDigits = last == null ? null : DigitLearning.digitsOf(m, last.value);
+    if (lastDigits == null) return (digits: '–' * total, exact: false);
+    final c = LocalOcr.changing(m, last!.value, maxPlausibleValue(m));
+    if (c == null) return (digits: lastDigits, exact: false);
+    return (digits: c.prefix + '–' * c.k, exact: true);
+  }
+
   // ---- Beállítások ----
   Future<void> saveSettings() async {
     await settings.save();
@@ -550,6 +569,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Egy élő mintavétel: a keret tartalmából olvas számot. Amíg nincs rögzített óra,
   /// a teljes képről azonosítja (vonalkód, gyári szám, kép); ha csak egy óra van, azt használja.
+  int _liveSeq = 0;
+
   Future<LiveSample> sampleFrame(String srcPath, CropFraction crop, {int? lockedMeterId}) async {
     final locked = meterById(lockedMeterId) ?? (meters.length == 1 ? meters.first : null);
     final prep =
@@ -561,22 +582,32 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       return LiveSample(locked?.id, null, '', sharpness: sharp, brightness: bright, blurry: true);
     }
     final tmp = await getTemporaryDirectory();
-    final cropFile = File(p.join(tmp.path, 'live_crop.jpg'));
+    // egyedi fájlnevek: a képkockák feldolgozása átfedhet (a következő felvétel közben még olvasunk)
+    final seq = _liveSeq++;
+    final cropFile = File(p.join(tmp.path, 'live_crop_$seq.jpg'));
     await cropFile.writeAsBytes(prep.crop!);
+    var keepCrop = false;
+    try {
 
     var meter = locked;
     if (meter == null) {
-      final fullFile = File(p.join(tmp.path, 'live_full.jpg'));
+      final fullFile = File(p.join(tmp.path, 'live_full_$seq.jpg'));
       await fullFile.writeAsBytes(prep.full);
-      final text = await LocalOcr.recognize(fullFile.path);
-      final match = await MeterMatcher.identify(
-        fullFile.path,
-        meters,
-        refs,
-        settings.matchThreshold,
-        ocrText: text.text,
-      );
-      meter = meterById(match.meterId);
+      try {
+        final text = await LocalOcr.recognize(fullFile.path);
+        final match = await MeterMatcher.identify(
+          fullFile.path,
+          meters,
+          refs,
+          settings.matchThreshold,
+          ocrText: text.text,
+        );
+        meter = meterById(match.meterId);
+      } finally {
+        try {
+          fullFile.deleteSync();
+        } catch (_) {}
+      }
     }
     if (meter == null) return LiveSample(null, null, '', sharpness: sharp, brightness: bright);
     final local = await LocalOcr.read(cropFile.path, meter,
@@ -586,8 +617,26 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         minValue: lastConfirmed(meter.id)?.value,
         maxValue: maxPlausibleValue(meter));
     final fixed = await _applyLearned(meter, local.value);
+    final fast = local.source == 'tanult-gyors' && fixed.value != null;
+    Future<double?>? control;
+    if (fast) {
+      // az ML Kit csak kontroll: háttérben fut, a kivágást ő törli, ha végzett
+      keepCrop = true;
+      control = LocalOcr.mlControl(cropFile.path, meter).whenComplete(() {
+        try {
+          cropFile.deleteSync();
+        } catch (_) {}
+      });
+    }
     return LiveSample(meter.id, fixed.value, local.raw,
-        sharpness: sharp, brightness: bright, split: local.split);
+        sharpness: sharp, brightness: bright, split: local.split, fast: fast, control: control);
+    } finally {
+      if (!keepCrop) {
+        try {
+          cropFile.deleteSync();
+        } catch (_) {}
+      }
+    }
   }
 
   Future<void> assignMeter(Reading r, int? meterId) async {

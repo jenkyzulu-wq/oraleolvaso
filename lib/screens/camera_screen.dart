@@ -32,7 +32,8 @@ class _Vote {
   final int units;
   final String path;
   final CropFraction crop;
-  const _Vote(this.meterId, this.units, this.path, this.crop);
+  final bool fast; // a tanult sablonok biztos olvasata
+  const _Vote(this.meterId, this.units, this.path, this.crop, {this.fast = false});
 }
 
 /// Saját kameranézet fektetett téglalap kerettel. A keret húzható és
@@ -62,7 +63,13 @@ class _CameraScreenState extends State<CameraScreen>
   // Élő beolvasás: folyamatos mintavétel, N egyező olvasat után kész.
   bool _live = true;
   bool _liveRunning = false;
-  bool _stepping = false;
+  bool _capturing = false; // éppen készül a felvétel (a kamera egyszerre egy képet készít)
+  int _inFlight = 0; // a felvétel + feldolgozás alatt álló képkockák (legfeljebb 2 fedhet át)
+  int? _autoMeterId; // az utoljára automatikusan azonosított óra (a következő képkockákon nem azonosítjuk újra)
+  int _frameNo = 0;
+  int _voteSeq = 0;
+  String? _controlText; // az ML Kit háttérben futó kontrolljának eredménye
+  bool? _controlOk;
   bool _done = false;
   int? _lockedMeterId; // null = automatikus azonosítás
   final List<_Vote> _votes = [];
@@ -230,6 +237,8 @@ class _CameraScreenState extends State<CameraScreen>
       _deleteQuiet(v.path);
     }
     _votes.clear();
+    _controlText = null;
+    _controlOk = null;
   }
 
   /// A keret vagy az óra változásakor a korábbi olvasatok már nem érvényesek.
@@ -257,8 +266,9 @@ class _CameraScreenState extends State<CameraScreen>
     }
   }
 
-  /// Folyamatos mintavétel: kb. másodpercenként egy képkocka, a keretből olvasott
-  /// számmal. Ha az utolsó néhány olvasatból elég sok megegyezik, a beolvasás kész.
+  /// Folyamatos mintavétel: a felvételek egymást követik, a feldolgozás átfed a következő
+  /// felvétellel (legfeljebb 2 képkocka van folyamatban), így nem kell megvárni az olvasást.
+  /// Ha az utolsó néhány olvasatból elég sok megegyezik, a beolvasás kész.
   Future<void> _liveLoop() async {
     if (_liveRunning) return;
     _liveRunning = true;
@@ -269,14 +279,28 @@ class _CameraScreenState extends State<CameraScreen>
           await Future<void>.delayed(const Duration(milliseconds: 300));
           continue;
         }
-        _stepping = true;
-        try {
-          await _liveStep(c);
-        } catch (_) {
-          // egy elhibázott minta nem baj, jön a következő
-        } finally {
-          _stepping = false;
+        if (_inFlight >= 2) {
+          await Future<void>.delayed(const Duration(milliseconds: 40));
+          continue;
         }
+        _inFlight++;
+        _capturing = true;
+        late XFile shot;
+        late CropFraction crop;
+        try {
+          crop = _cropFraction();
+          shot = await c.takePicture();
+        } catch (_) {
+          // egy elhibázott felvétel nem baj, jön a következő
+          _inFlight--;
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+          continue;
+        } finally {
+          _capturing = false;
+        }
+        unawaited(_processShot(c, shot, crop)
+            .catchError((Object _) {})
+            .whenComplete(() => _inFlight--));
         if (!mounted) break;
         final pause = context.read<AppState>().settings.liveIntervalMs;
         await Future<void>.delayed(Duration(milliseconds: pause));
@@ -286,14 +310,15 @@ class _CameraScreenState extends State<CameraScreen>
     }
   }
 
-  Future<void> _liveStep(CameraController c) async {
+  Future<void> _processShot(CameraController c, XFile shot, CropFraction crop) async {
     final app = context.read<AppState>();
     final need = app.settings.liveAgree;
-    final crop = _cropFraction();
-    final shot = await c.takePicture();
     LiveSample sample;
     try {
-      sample = await app.sampleFrame(shot.path, crop, lockedMeterId: _lockedMeterId);
+      _frameNo++;
+      // az automatikusan azonosított órát nem azonosítjuk újra minden képkockán (lassú), csak minden 6.-on
+      final lock = _lockedMeterId ?? ((_autoMeterId != null && _frameNo % 6 != 0) ? _autoMeterId : null);
+      sample = await app.sampleFrame(shot.path, crop, lockedMeterId: lock);
     } catch (_) {
       _deleteQuiet(shot.path);
       rethrow;
@@ -349,15 +374,48 @@ class _CameraScreenState extends State<CameraScreen>
     if (sample.split != null && mounted) setState(() => _detectedSplit = sample.split);
     final scale = pow(10, meter.decDigits).toInt();
     final units = (sample.value! * scale).round();
-    _votes.add(_Vote(meter.id!, units, shot.path, crop));
+    _autoMeterId = meter.id;
+    _votes.add(_Vote(meter.id!, units, shot.path, crop, fast: sample.fast));
     final window = max(need * 3, 8);
     while (_votes.length > window) {
       _deleteQuiet(_votes.removeAt(0).path);
     }
     _showVote(meter);
+    // az ML Kit csak kontroll: háttérben fut, az eredménye később jelenik meg a számlap alatt
+    final seq = ++_voteSeq;
+    final ctl = sample.control;
+    if (ctl != null) {
+      setState(() {
+        _controlText = 'ML Kit ellenőrzi…';
+        _controlOk = null;
+      });
+      final expected = units;
+      unawaited(ctl.then<void>((v) {
+        if (!mounted || seq != _voteSeq || _done) return;
+        setState(() {
+          if (v == null) {
+            _controlText = null;
+            _controlOk = null;
+          } else if ((v * scale).round() == expected) {
+            _controlText = 'ML Kit: egyezik';
+            _controlOk = true;
+          } else {
+            _controlText = 'ML Kit más értéket lát: ${meter.format(v)}';
+            _controlOk = false;
+          }
+        });
+      }, onError: (Object _) {}));
+    } else if (_controlText != null) {
+      setState(() {
+        _controlText = null;
+        _controlOk = null;
+      });
+    }
+    // a tanult sablonok biztos olvasatát többet ér: eggyel kevesebb egyező olvasat is elég
+    final needNow = (sample.fast && need > 2) ? need - 1 : need;
     final outcome = evaluateVotes(
       [for (final v in _votes) v.units],
-      need: need,
+      need: needNow,
       decDigits: meter.decDigits,
       tolerant: app.settings.liveTolerant,
     );
@@ -423,30 +481,66 @@ class _CameraScreenState extends State<CameraScreen>
             value: chosen.units / pow(10, meter.decDigits), meterId: chosen.meterId));
   }
 
-  /// A számlap panel: a felismert számjegyek dobokon, és az Elfogadom gomb.
+  /// Az az óra, amelynek a számlapját már az olvasás előtt mutatjuk: a rögzített óra, vagy az
+  /// egyetlen óra, vagy az utoljára leolvasott.
+  Meter? _assumedMeter(AppState app) {
+    if (_shownMeter != null) return _shownMeter;
+    if (_lockedMeterId != null) return app.meterById(_lockedMeterId);
+    final list = app.meters.where((x) => x.id != null).toList();
+    if (list.length == 1) return list.first;
+    Reading? latest;
+    for (final r in app.readings) {
+      if (latest == null || r.takenAt.isAfter(latest.takenAt)) latest = r;
+    }
+    return latest == null ? null : app.meterById(latest.meterId);
+  }
+
+  /// A számlap panel: azonnal látszik, az olvasás előtt a feltételezett kezdőszámjegyekkel
+  /// (a fix előtag, a bizonytalan farok `–`), olvasás közben a felismert számjegyekkel.
+  /// Az Elfogadom gomb élő olvasáskor jelenik meg.
   Widget _livePanel() {
     final app = context.read<AppState>();
-    final m = _shownMeter ?? (_lockedMeterId == null ? null : app.meterById(_lockedMeterId));
-    if (!_live || m == null) return const SizedBox.shrink();
+    final m = _assumedMeter(app);
+    if (m == null) return const SizedBox.shrink();
+    final assumed = _shownDigits == null ? app.assumedDial(m) : null;
     final can = _votes.isNotEmpty && _shownDigits != null && !_done;
+    final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-      child: Row(children: [
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Row(children: [
         Expanded(
           child: OdometerView(
             intDigits: m.intDigits,
             decDigits: m.decDigits,
-            digits: _shownDigits,
+            digits: _shownDigits ?? assumed!.digits,
             unsure: _unsure,
-            stale: _stale,
+            // csak tipp (nincs tartomány) vagy nem friss olvasat: halványan
+            stale: _shownDigits == null ? !assumed!.exact : _stale,
           ),
         ),
-        const SizedBox(width: 10),
-        FilledButton.icon(
-          onPressed: can ? _acceptNow : null,
-          icon: const Icon(Icons.check),
-          label: const Text('Elfogadom'),
-        ),
+        if (_live) ...[
+          const SizedBox(width: 10),
+          FilledButton.icon(
+            onPressed: can ? _acceptNow : null,
+            icon: const Icon(Icons.check),
+            label: const Text('Elfogadom'),
+          ),
+        ],
+        ]),
+        if (_controlText != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              _controlText!,
+              style: theme.textTheme.bodySmall?.copyWith(
+                  color: _controlOk == true
+                      ? theme.colorScheme.primary
+                      : _controlOk == false
+                          ? Colors.amber.shade800
+                          : theme.colorScheme.onSurfaceVariant),
+            ),
+          ),
       ]),
     );
   }
@@ -501,7 +595,7 @@ class _CameraScreenState extends State<CameraScreen>
     try {
       // egy éppen futó élő mintavételt megvárunk, mert a kamera egyszerre egy képet készít
       var waited = 0;
-      while (_stepping && waited < 6000) {
+      while (_capturing && waited < 6000) {
         await Future<void>.delayed(const Duration(milliseconds: 50));
         waited += 50;
       }

@@ -13,6 +13,7 @@ import '../models.dart';
 import 'image_prep.dart';
 import 'ocr_tuning.dart';
 import 'pipeline.dart';
+import 'digit_learning.dart';
 import 'digit_matcher.dart';
 import 'digit_store.dart';
 
@@ -209,6 +210,90 @@ class LocalOcr {
   static bool inRange(double v, double? minValue, double? maxValue) =>
       (minValue == null || v >= minValue - 1e-9) && (maxValue == null || v <= maxValue + 1e-9);
 
+  /// A tartományban (min..max) változó számjegyek: a legkisebb és a legnagyobb elfogadható
+  /// érték számjegyei közül a közös elejű rész fix, csak a maradék (a „farok”) változhat.
+  /// Visszaadja a fix előtagot és a változó számjegyek számát, vagy null-t, ha nincs tartomány.
+  static ({String prefix, int k})? changing(Meter m, double? lo, double? hi) {
+    if (lo == null || hi == null) return null;
+    final a = DigitLearning.digitsOf(m, lo), b = DigitLearning.digitsOf(m, hi);
+    if (a == null || b == null || a.length != b.length) return null;
+    var p = 0;
+    while (p < a.length && a[p] == b[p]) {
+      p++;
+    }
+    if (p >= a.length) p = a.length - 1;
+    return (prefix: a.substring(0, p), k: a.length - p);
+  }
+
+  /// Tartományra szűkített dekódolás: az olvasott számjegyek utolsó `k` jegyét a fix
+  /// előtaggal egészíti ki (így a magas helyiértékek tévesztése és az elveszett vezető nulla
+  /// nem számít). Csak elég hosszú olvasatot fogad el, és az eredménynek a tartományban kell lennie.
+  static LocalOcrResult? decodeInRange(String digits, Meter m, double? lo, double? hi) {
+    final c = changing(m, lo, hi);
+    if (c == null) return null;
+    final total = m.intDigits + m.decDigits;
+    if (digits.length < min(total, c.k + 2) || digits.length < c.k) return null;
+    final full = c.prefix + digits.substring(digits.length - c.k);
+    if (full.length != total) return null;
+    final v = DigitLearning.valueOfDigits(m, full);
+    return inRange(v, lo, hi) ? LocalOcrResult(v, full) : null;
+  }
+
+  /// Az olvasat megmentése a tartomány segítségével: ha az ML Kit olvasata kívül esik, vagy nincs
+  /// teljes értéke, a sorok számjegyeinek végéből próbálja a tartományba eső értéket kiolvasni.
+  static LocalOcrResult _rescue(OcrText o, LocalOcrResult r, Meter m, double? lo, double? hi) {
+    if (r.value != null && inRange(r.value!, lo, hi)) return r;
+    if (changing(m, lo, hi) == null) return r;
+    final cands = <String>[
+      for (final l in o.lines)
+        if (l.text.replaceAll(RegExp(r'[^0-9]'), '').isNotEmpty) l.text.replaceAll(RegExp(r'[^0-9]'), ''),
+      digitsOnly(o),
+    ];
+    for (final c in cands) {
+      final d = decodeInRange(c, m, lo, hi);
+      if (d != null) return d;
+    }
+    return r;
+  }
+
+  /// Gyors út: ha a tartomány miatt csak az utolsó néhány számjegy változhat, csak azok celláit
+  /// illeszti a tanult mintákkal (több szálon), az ML Kitet nem is indítja. Ha az érintett cellák
+  /// mind biztosak és az érték a tartományban van, kész az olvasat; különben null.
+  static Future<LocalOcrResult?> _fastLearned(String path, Meter meter, double? minValue, double? maxValue,
+      List<Map<String, dynamic>>? trace) async {
+    final total = meter.intDigits + meter.decDigits;
+    // tartomány nélkül minden cellát illeszt (előtag nélkül)
+    final c = changing(meter, minValue, maxValue) ?? (prefix: '', k: total);
+    final samples = await DigitStore.samples(meter.id!);
+    if (samples.length < DigitMatcher.minSamples) return null;
+    final sw = Stopwatch()..start();
+    final ex = await DigitStore.cells(await File(path).readAsBytes(), meter);
+    if (ex == null || ex.prints.length != total) return null;
+    final ms = await DigitStore.match(ex.prints.sublist(total - c.k), samples);
+    final ok = ms.every((m) => m.ok);
+    trace?.add({
+      'part': 'gyors olvasás (utolsó ${c.k} számjegy)',
+      'előtag': c.prefix,
+      'cellák': [for (final m in ms) {'szám': m.digit, 'hasonlóság': double.parse(m.sim.toStringAsFixed(3)), 'biztos': m.ok}],
+      'ms': sw.elapsedMilliseconds,
+    });
+    if (!ok) return null;
+    final full = c.prefix + ms.map((m) => m.digit).join();
+    final v = DigitLearning.valueOfDigits(meter, full);
+    if (!inRange(v, minValue, maxValue)) return null;
+    return LocalOcrResult(v, full, source: 'tanult-gyors', learned: full);
+  }
+
+  /// Az ML Kit gyors, háttérben futó kontrollolvasása a kivágott számsoron: az érték, vagy null,
+  /// ha nem olvasható ki. Nem szükséges megvárni, csak jelzés a felhasználónak.
+  static Future<double?> mlControl(String path, Meter meter) async {
+    try {
+      return digitsFrom(await recognize(path), meter).value;
+    } catch (_) {
+      return null;
+    }
+  }
+
   static LocalOcrResult _atLeast(LocalOcrResult r, double? minValue, [double? maxValue]) {
     if (r.value == null || inRange(r.value!, minValue, maxValue)) return r;
     return LocalOcrResult(null, r.raw, split: r.split);
@@ -256,6 +341,14 @@ class LocalOcr {
 
       /// Igaz, ha a [path] a kivágott számsor (a tanult illesztő csak ilyenen működik).
       bool cropped = true}) async {
+    if (learned && cropped && meter != null && meter.id != null) {
+      try {
+        final fast = await _fastLearned(path, meter, minValue, maxValue, trace);
+        if (fast != null) return fast;
+      } catch (e) {
+        trace?.add({'part': 'gyors olvasás', 'hiba': '$e'});
+      }
+    }
     final ml = await _readMl(path, meter,
         enhance: enhance, tuning: tuning, trace: trace, minValue: minValue, maxValue: maxValue);
     if (!learned || !cropped || meter == null || meter.id == null) return ml;
@@ -380,7 +473,9 @@ class LocalOcr {
       double? minValue,
       double? maxValue}) async {
     if (!enhance || meter == null) {
-      final r = digitsFrom(await recognize(path), meter);
+      final o = await recognize(path);
+      var r = digitsFrom(o, meter);
+      if (meter != null) r = _rescue(o, r, meter, minValue, maxValue);
       return _atLeast(r, minValue, maxValue);
     }
 
@@ -411,9 +506,10 @@ class LocalOcr {
       }
       if (!tuning.usesPipeline) {
         final variants = await ImagePrep.enhancedVariants(path);
-        for (final v in variants) {
-          final vp = await _writeTemp(v, temps, 'jpg');
-          final runs = await ocrPath(vp, tuning);
+        // a változatok felismerése egyszerre indul (a natív felismerő párhuzamosan dolgozik)
+        final paths = [for (final v in variants) await _writeTemp(v, temps, 'jpg')];
+        final all = await Future.wait([for (final vp in paths) ocrPath(vp, tuning)]);
+        for (final runs in all) {
           log('variáns', runs);
           for (final r in runs) {
             voters.add(r.text);
@@ -504,7 +600,7 @@ class LocalOcr {
           }
         }
       }
-      var results = [for (final t in voters) digitsFrom(t, meter)];
+      var results = [for (final t in voters) _rescue(t, digitsFrom(t, meter), meter, minValue, maxValue)];
       if (minValue != null || maxValue != null) {
         final okOnes = [for (final r in results) if (r.value != null && inRange(r.value!, minValue, maxValue)) r];
         trace?.add({

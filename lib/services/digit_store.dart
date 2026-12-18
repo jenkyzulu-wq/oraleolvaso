@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
@@ -105,9 +106,18 @@ class DigitStore {
   static Future<CellExtract?> cells(Uint8List bytes, Meter meter, {bool preview = false}) =>
       compute(extractCellsSync, CellArgs(bytes, meter.intDigits + meter.decDigits, preview: preview));
 
-  /// A cellák illesztése a tanult mintákkal.
-  static Future<List<CellMatch>> match(List<Uint8List> prints, List<DigitSample> s) => compute(
-        matchCellsSync,
-        MatchArgs(prints, [for (final x in s) x.digit], [for (final x in s) x.data]),
-      );
+  /// A cellák illesztése a tanult mintákkal. Sok cellánál és mintánál a cellákat több
+  /// izolátumra (szálra) osztja, majd összefűzi az eredményt a cellák eredeti sorrendjében.
+  static Future<List<CellMatch>> match(List<Uint8List> prints, List<DigitSample> s, {int threads = 4}) async {
+    final digits = [for (final x in s) x.digit];
+    final data = [for (final x in s) x.data];
+    final parts = (prints.length < 3 || prints.length * s.length < 400) ? 1 : min(threads, prints.length);
+    if (parts <= 1) return compute(matchCellsSync, MatchArgs(prints, digits, data));
+    final per = (prints.length / parts).ceil();
+    final jobs = <Future<List<CellMatch>>>[];
+    for (var i = 0; i < prints.length; i += per) {
+      jobs.add(compute(matchCellsSync, MatchArgs(prints.sublist(i, min(prints.length, i + per)), digits, data)));
+    }
+    return [for (final r in await Future.wait(jobs)) ...r];
+  }
 }
