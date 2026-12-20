@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'app_state.dart';
+import 'services/update_service.dart';
 import 'splash.dart';
 import 'theme.dart';
 
@@ -13,6 +14,8 @@ Future<void> main() async {
   await state.init();
   runApp(ChangeNotifierProvider.value(value: state, child: const MeterApp()));
   unawaited(state.checkUpdateQuietly());
+  // a korábban letöltött frissítő APK törlése (telepítés után az új verzió első indításakor)
+  unawaited(UpdateService.cleanup());
 }
 
 class MeterApp extends StatelessWidget {

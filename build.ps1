@@ -78,6 +78,11 @@ try {
             [IO.File]::WriteAllText($manifest, $txt, (New-Object System.Text.UTF8Encoding $false))
             Info 'Az alkalmazas neve: Oraleolvaso.'
         }
+        if ($txt -notmatch 'android.permission.REQUEST_INSTALL_PACKAGES') {
+            $txt = $txt -replace '<application', ('<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>' + "`r`n    " + '<application')
+            [IO.File]::WriteAllText($manifest, $txt, (New-Object System.Text.UTF8Encoding $false))
+            Info 'REQUEST_INSTALL_PACKAGES engedely hozzaadva a manifesthez (frissites telepitese az appbol).'
+        }
         if ($txt -notmatch 'android.permission.CAMERA') {
             $txt = $txt -replace '<application', ('<uses-permission android:name="android.permission.CAMERA"/>' + "`r`n    " + '<application')
             [IO.File]::WriteAllText($manifest, $txt, (New-Object System.Text.UTF8Encoding $false))

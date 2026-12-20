@@ -169,6 +169,9 @@ try {
     if ($txt -notmatch 'android.permission.INTERNET') {
         $txt = $txt -replace '<application', ('<uses-permission android:name="android.permission.INTERNET"/>' + "`r`n    " + '<application')
     }
+    if ($txt -notmatch 'android.permission.REQUEST_INSTALL_PACKAGES') {
+        $txt = $txt -replace '<application', ('<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>' + "`r`n    " + '<application')
+    }
     if ($txt -notmatch 'android.permission.CAMERA') {
         $txt = $txt -replace '<application', ('<uses-permission android:name="android.permission.CAMERA"/>' + "`r`n    " + '<application')
     }

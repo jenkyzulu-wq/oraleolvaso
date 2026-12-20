@@ -1,7 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
+import 'package:open_filex/open_filex.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 class UpdateException implements Exception {
   final String message;
@@ -18,6 +23,9 @@ class UpdateInfo {
   final String pageUrl;
   final String? apkUrl;
   final int? apkBytes;
+
+  /// Az APK SHA-256 ujjlenyomata (a GitHub `digest` mezőjéből), ha elérhető.
+  final String? apkSha256;
   final DateTime? published;
   const UpdateInfo({
     required this.tag,
@@ -26,6 +34,7 @@ class UpdateInfo {
     required this.pageUrl,
     this.apkUrl,
     this.apkBytes,
+    this.apkSha256,
     this.published,
   });
 }
@@ -70,6 +79,7 @@ class UpdateService {
     if (j is! Map<String, dynamic>) throw const UpdateException('Váratlan GitHub válasz.');
     String? apk;
     int? bytes;
+    String? sha;
     for (final a in (j['assets'] as List? ?? const [])) {
       if (a is Map && (a['name'] as String? ?? '').toLowerCase().endsWith('.apk')) {
         final u = a['browser_download_url'] as String?;
@@ -79,6 +89,8 @@ class UpdateService {
         if (apk == null || name.contains('release') || name.contains('universal')) {
           apk = u;
           bytes = (a['size'] as num?)?.toInt();
+          final dg = a['digest'] as String?;
+          sha = (dg != null && dg.startsWith('sha256:')) ? dg.substring(7).toLowerCase() : null;
         }
       }
     }
@@ -89,6 +101,7 @@ class UpdateService {
       pageUrl: (j['html_url'] as String?) ?? 'https://github.com/$repo/releases',
       apkUrl: apk,
       apkBytes: bytes,
+      apkSha256: sha,
       published: DateTime.tryParse((j['published_at'] as String?) ?? '')?.toLocal(),
     );
   }
@@ -106,5 +119,104 @@ class UpdateService {
       if (x != y) return x > y;
     }
     return false;
+  }
+
+  // ---- Letöltés és telepítés az alkalmazásból ----
+
+  static Future<Directory> _updateDir() async {
+    final tmp = await getTemporaryDirectory();
+    final d = Directory(p.join(tmp.path, 'update'));
+    if (!await d.exists()) await d.create(recursive: true);
+    return d;
+  }
+
+  /// A korábban letöltött frissítő APK-k törlése. Az alkalmazás indulásakor fut: a telepítés
+  /// után az új verzió első indításakor eltűnik a letöltött fájl.
+  static Future<void> cleanup() async {
+    try {
+      final tmp = await getTemporaryDirectory();
+      final d = Directory(p.join(tmp.path, 'update'));
+      if (await d.exists()) await d.delete(recursive: true);
+    } catch (_) {}
+  }
+
+  /// Az APK letöltése az alkalmazás ideiglenes mappájába. A [onProgress] 0..1 értéket kap
+  /// (ismeretlen méretnél null). A [cancel] igazra állításával megszakítható. Ellenőrzi a méretet
+  /// és, ha a GitHub megadta, az SHA-256 ujjlenyomatot. Hiba vagy megszakítás esetén törli a fájlt.
+  static Future<File> download(UpdateInfo info,
+      {void Function(double? progress)? onProgress, bool Function()? cancel}) async {
+    final url = info.apkUrl;
+    if (url == null) throw const UpdateException('A kiadáshoz nincs APK csatolva.');
+    await cleanup();
+    final dir = await _updateDir();
+    final file = File(p.join(dir.path, 'oraleolvaso-${info.tag.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '')}.apk'));
+    final part = File('${file.path}.part');
+    final client = http.Client();
+    IOSink? sink;
+    try {
+      final res = await client.send(http.Request('GET', Uri.parse(url))).timeout(const Duration(seconds: 20));
+      if (res.statusCode != 200) throw UpdateException('A letöltés nem sikerült (HTTP ${res.statusCode}).');
+      final total = res.contentLength ?? info.apkBytes;
+      sink = part.openWrite();
+      var got = 0;
+      await for (final chunk in res.stream.timeout(const Duration(seconds: 30))) {
+        if (cancel?.call() == true) throw const UpdateException('A letöltés megszakítva.');
+        sink.add(chunk);
+        got += chunk.length;
+        onProgress?.call(total == null || total <= 0 ? null : (got / total).clamp(0.0, 1.0).toDouble());
+      }
+      await sink.flush();
+      await sink.close();
+      sink = null;
+      if (info.apkBytes != null && got != info.apkBytes) {
+        throw const UpdateException('A letöltött fájl mérete nem egyezik, próbáld újra.');
+      }
+      if (info.apkSha256 != null) {
+        final digest = await sha256.bind(part.openRead()).first;
+        if (digest.toString() != info.apkSha256) {
+          throw const UpdateException('A letöltött APK ellenőrző összege nem egyezik, nem telepítem.');
+        }
+      }
+      await part.rename(file.path);
+      return file;
+    } on UpdateException {
+      await _quietDelete(part);
+      rethrow;
+    } on TimeoutException {
+      await _quietDelete(part);
+      throw const UpdateException('A letöltés megszakadt (időtúllépés).');
+    } catch (_) {
+      await _quietDelete(part);
+      throw const UpdateException('A letöltés nem sikerült. Ellenőrizd az internetkapcsolatot.');
+    } finally {
+      try {
+        await sink?.close();
+      } catch (_) {}
+      client.close();
+    }
+  }
+
+  static Future<void> _quietDelete(File f) async {
+    try {
+      if (await f.exists()) await f.delete();
+    } catch (_) {}
+  }
+
+  /// A letöltött APK telepítésének indítása (az Android telepítő megerősítést kér). Első
+  /// alkalommal az Android az „ismeretlen alkalmazások telepítése” engedélyt kéri az appnak.
+  static Future<void> install(File apk) async {
+    final r = await OpenFilex.open(apk.path, type: 'application/vnd.android.package-archive');
+    switch (r.type) {
+      case ResultType.done:
+        return;
+      case ResultType.permissionDenied:
+        throw const UpdateException(
+            'Engedélyezd az Óraleolvasónak az ismeretlen alkalmazások telepítését (a megnyíló beállításban), '
+            'majd nyomd meg újra a frissítést.');
+      case ResultType.noAppToOpen:
+        throw const UpdateException('Nincs telepítő, amely megnyitná az APK-t.');
+      default:
+        throw UpdateException('A telepítő nem indult el: ${r.message}');
+    }
   }
 }

@@ -21,6 +21,10 @@ class _AboutScreenState extends State<AboutScreen> {
   bool _checking = false;
   String? _error;
   UpdateInfo? _info;
+  bool _downloading = false;
+  bool _cancelDownload = false;
+  double? _progress;
+  bool _installStarted = false;
 
   @override
   void initState() {
@@ -41,6 +45,37 @@ class _AboutScreenState extends State<AboutScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
     if (!ok) messenger.showSnackBar(const SnackBar(content: Text('Nem sikerült megnyitni a hivatkozást.')));
+  }
+
+  /// Letölti az új APK-t az app ideiglenes mappájába, majd elindítja a telepítést. A letöltött
+  /// fájl az új verzió első indításakor törlődik.
+  Future<void> _updateNow(UpdateInfo info) async {
+    if (_downloading) return;
+    setState(() {
+      _downloading = true;
+      _cancelDownload = false;
+      _progress = 0;
+      _error = null;
+      _installStarted = false;
+    });
+    try {
+      final apk = await UpdateService.download(
+        info,
+        onProgress: (v) {
+          if (mounted) setState(() => _progress = v);
+        },
+        cancel: () => _cancelDownload,
+      );
+      if (!mounted) return;
+      await UpdateService.install(apk);
+      if (mounted) setState(() => _installStarted = true);
+    } on UpdateException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (e) {
+      if (mounted) setState(() => _error = 'A frissítés nem sikerült: $e');
+    } finally {
+      if (mounted) setState(() => _downloading = false);
+    }
   }
 
   Future<void> _check() async {
@@ -195,11 +230,11 @@ class _AboutScreenState extends State<AboutScreen> {
                       children: [
                         if (newer && info.apkUrl != null)
                           FilledButton.icon(
-                            onPressed: () => _open(info.apkUrl!),
-                            icon: const Icon(Icons.download),
+                            onPressed: _downloading ? null : () => _updateNow(info),
+                            icon: const Icon(Icons.system_update_alt),
                             label: Text(info.apkBytes == null
-                                ? 'APK letöltése'
-                                : 'APK letöltése (${(info.apkBytes! / 1048576).toStringAsFixed(0)} MB)'),
+                                ? 'Frissítés letöltése és telepítése'
+                                : 'Frissítés letöltése és telepítése (${(info.apkBytes! / 1048576).toStringAsFixed(0)} MB)'),
                           ),
                         OutlinedButton(
                           onPressed: () => _open(info.pageUrl),
@@ -207,13 +242,33 @@ class _AboutScreenState extends State<AboutScreen> {
                         ),
                       ],
                     ),
-                    if (newer && info.apkUrl != null)
+                    if (_downloading)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Row(children: [
+                          Expanded(child: LinearProgressIndicator(value: _progress)),
+                          const SizedBox(width: 8),
+                          Text(_progress == null ? '' : '${(_progress! * 100).round()}%'),
+                          TextButton(
+                            onPressed: () => setState(() => _cancelDownload = true),
+                            child: const Text('Mégse'),
+                          ),
+                        ]),
+                      ),
+                    if (_installStarted)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text('A telepítő elindult. Erősítsd meg az Android kérdését; az új verzió első '
+                            'indításakor a letöltött fájl törlődik.',
+                            style: theme.textTheme.bodySmall),
+                      ),
+                    if (newer && info.apkUrl != null && !_downloading && !_installStarted)
                       Padding(
                         padding: const EdgeInsets.only(top: 8),
                         child: Text(
-                          'A letöltött APK-ra koppintva az Android telepíti a frissítést a meglévő adatok '
-                          'megtartásával. Első alkalommal engedélyezned kell az ismeretlen forrásból való '
-                          'telepítést a böngészőnek.',
+                          'Az app letölti az új verziót, és elindítja a telepítést; az adataid megmaradnak. '
+                          'Első alkalommal az Android az „ismeretlen alkalmazások telepítése” engedélyt kéri '
+                          'az Óraleolvasónak. A letöltött fájl az új verzió első indításakor törlődik.',
                           style: theme.textTheme.bodySmall,
                         ),
                       ),

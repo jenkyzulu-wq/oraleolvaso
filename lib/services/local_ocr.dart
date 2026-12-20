@@ -16,6 +16,7 @@ import 'pipeline.dart';
 import 'digit_learning.dart';
 import 'digit_matcher.dart';
 import 'digit_store.dart';
+import 'segment_reader.dart';
 
 class OcrLine {
   final String text;
@@ -341,6 +342,9 @@ class LocalOcr {
 
       /// Igaz, ha a [path] a kivágott számsor (a tanult illesztő csak ilyenen működik).
       bool cropped = true}) async {
+    if (meter != null && meter.isLcd) {
+      return _readLcd(path, meter, enhance, tuning, trace, minValue, maxValue);
+    }
     if (learned && cropped && meter != null && meter.id != null) {
       try {
         final fast = await _fastLearned(path, meter, minValue, maxValue, trace);
@@ -358,6 +362,57 @@ class LocalOcr {
       trace?.add({'part': 'tanult illesztés', 'hiba': '$e'});
       return ml;
     }
+  }
+
+
+  /// LCD (hétszegmenses) kijelző olvasása: előbb a szegmens-olvasó, majd az ML Kit.
+  /// Minden olvasatnak ésszerűnek kell lennie: nem 0, nem „sok 8-as”, nem kisebb az előző
+  /// értéknél és nem nagyobb a megengedett növekedésnél.
+  static Future<LocalOcrResult> _readLcd(String path, Meter meter, bool enhance, OcrTuning tuning,
+      List<Map<String, dynamic>>? trace, double? minValue, double? maxValue) async {
+    final total = meter.intDigits + meter.decDigits;
+    bool ok(String digits) {
+      if (!SegmentReader.plausible(digits)) return false;
+      return inRange(DigitLearning.valueOfDigits(meter, digits), minValue, maxValue);
+    }
+
+    LocalOcrResult? partial;
+    try {
+      final sw = Stopwatch()..start();
+      final sr = await SegmentReader.read(await File(path).readAsBytes(), total);
+      trace?.add({
+        'part': 'szegmens-olvasó',
+        'számjegyek': sr?.digits,
+        'ismert': sr?.found,
+        'sötét a világoson': sr?.darkOnLight,
+        'ms': sw.elapsedMilliseconds,
+      });
+      if (sr != null) {
+        if (sr.complete && ok(sr.digits)) {
+          return LocalOcrResult(DigitLearning.valueOfDigits(meter, sr.digits), sr.digits, source: 'szegmens');
+        }
+        // néhány ismeretlen számjegy: a tartomány utolsó jegyeivel pótoljuk
+        if (!sr.complete) {
+          final tail = RegExp(r'\d+$').firstMatch(sr.digits)?.group(0) ?? '';
+          final d = tail.isEmpty ? null : decodeInRange(tail.padLeft(total, '0'), meter, minValue, maxValue);
+          if (d != null && ok(d.raw)) {
+            return LocalOcrResult(d.value, d.raw, source: 'szegmens');
+          }
+        }
+        if (sr.complete && SegmentReader.plausible(sr.digits)) {
+          partial = LocalOcrResult(DigitLearning.valueOfDigits(meter, sr.digits), sr.digits, source: 'szegmens');
+        }
+      }
+    } catch (e) {
+      trace?.add({'part': 'szegmens-olvasó', 'hiba': '$e'});
+    }
+    final ml = await _readMl(path, meter,
+        enhance: enhance, tuning: tuning, trace: trace, minValue: minValue, maxValue: maxValue);
+    final mlDigits = ml.value == null ? '' : DigitLearning.digitsOf(meter, ml.value) ?? '';
+    if (ml.value != null && ok(mlDigits)) return ml;
+    trace?.add({'part': 'ésszerűségi ellenőrzés', 'megjegyzés': 'az LCD olvasat nem ésszerű', 'ml': ml.value});
+    // az ésszerűtlen ML Kit olvasatnál a (tartományon kívüli, de ésszerű) szegmens-olvasat jobb a semminél
+    return partial != null && inRange(partial.value!, minValue, maxValue) ? partial : LocalOcrResult(null, ml.raw);
   }
 
   /// Egyetlen képből, több módszerrel olvas: előbb a beállított hangolással (és a tanult

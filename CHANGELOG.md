@@ -1,5 +1,11 @@
 # Valtozasok
 
+## v0.7.9 (2026-12-20)
+
+- LCD (hétszegmenses) kijelző: új, saját szegmens-olvasó. Nem szövegfelismerés: a kivágott számsort kétszínűre küszöböli (sötét-világos és fordított polaritást is próbál), számjegyekre vágja (a tizedespontot és a kis jeleket, így a fogyasztásjelzőt is kihagyja), és minden számjegynél a hét szegmens meglétéből dekódol.
+- LCD ésszerűségi szabályok: az olvasat nem lehet csupa 0, nem lehet „sok 8-as” (a kijelző próbaképe), nem lehet kisebb az előző értéknél és nem nagyobb a megengedett növekedésnél. Ha nem teljes az olvasat, a tartomány segít az utolsó számjegyeknél.
+- LCD-nél az ML Kit csak tartalék: az ésszerűtlen olvasatát (0, 8888…, kisebb az előzőnél) elveti. A napló új részei: „szegmens-olvasó”, „ésszerűségi ellenőrzés”.
+
 ## v0.7.8 (2026-12-18)
 
 - Gyorsabb leolvasás: a tartomány (utolsó elfogadott érték .. legnagyobb ésszerű érték) alapján csak az utolsó néhány számjegy változhat, ezért a tanult sablonok csak ezeket a cellákat illesztik, több szálon; ha mind biztos és az érték a tartományban van, az ML Kit el sem indul.
