@@ -323,7 +323,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /// Az elfogadható legnagyobb érték az óránál: az utolsó elfogadott érték + ésszerű növekedés.
   /// Fix érték esetén a beállított növekedés, különben az utolsó leolvasások napi átlagának
   /// [Settings.maxJumpFactor]-szorosa az eltelt napokra (legalább 1 egység). Ha nincs elég
-  /// előzmény az átlaghoz, nincs felső korlát.
+  /// előzmény az átlaghoz, durva korlát: az utolsó érték + 10^(egész számjegyek − 2).
   double? maxPlausibleValue(Meter? m, {DateTime? before, int? excludeId}) {
     if (m == null || m.id == null || !settings.maxJumpOn) return null;
     final last = lastConfirmed(m.id, before: before, excludeId: excludeId);
@@ -338,10 +338,13 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
             (before == null || r.takenAt.isBefore(before)))
           r
     ]..sort((a, b) => a.takenAt.compareTo(b.takenAt));
-    if (hist.length < 2) return null;
+    // kevés előzmény: nincs napi átlag, ezért durva felső korlát (a legmagasabb két
+    // egész számjegy rögzítve), hogy az első számjegybe ne kerülhessen értelmetlen érték
+    final coarse = last.value! + pow(10, max(1, m.intDigits - 2)).toDouble();
+    if (hist.length < 2) return coarse;
     final recent = hist.length > 10 ? hist.sublist(hist.length - 10) : hist;
     final days = recent.last.takenAt.difference(recent.first.takenAt).inMinutes / 1440.0;
-    if (days < 0.5) return null;
+    if (days < 0.5) return coarse;
     final perDay = max(0.0, (recent.last.value! - recent.first.value!) / days);
     final elapsed = max(1.0, (before ?? DateTime.now()).difference(last.takenAt).inMinutes / 1440.0);
     return last.value! + max(1.0, perDay * settings.maxJumpFactor * elapsed);
@@ -438,7 +441,16 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /// mérőállást csak a kivágott részből olvassuk, a teljes kép OCR szövegét
   /// pedig a gyári szám alapú azonosításra és javaslatra használjuk.
   Future<Reading> addPhoto(String srcPath,
-      {CropFraction? crop, double? agreedValue, int? agreedMeterId}) async {
+      {CropFraction? crop,
+      double? agreedValue,
+      int? agreedMeterId,
+      OcrCancel? cancel,
+      ValueNotifier<String>? progress}) async {
+    void say(String t) {
+      if (progress != null) progress.value = t;
+    }
+
+    say('Kép előkészítése…');
     final tmp = await getTemporaryDirectory();
     final stamp = DateTime.now().millisecondsSinceEpoch;
     final fullFile = File(p.join(tmp.path, 'm_$stamp.jpg'));
@@ -460,6 +472,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     }
 
     try {
+      say('Óra azonosítása…');
       final fullText = await LocalOcr.recognize(fullFile.path);
       final match = await MeterMatcher.identify(
         fullFile.path,
@@ -471,18 +484,31 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       // az élő olvasásban már egyeztetett érték és óra az irányadó
       final meter = meterById(agreedMeterId ?? match.meterId);
       final useAgreed = agreedValue != null && meter != null;
-      final local = useAgreed
-          ? LocalOcrResult(agreedValue, 'live')
-          : cropFile != null
-              ? await LocalOcr.readThorough(cropFile.path, meter,
-                  enhance: settings.enhanceOcr,
-                  tuning: settings.ocrTuning,
-                  learned: settings.digitMatcher,
-                  minValue: meter == null ? null : lastConfirmed(meter.id)?.value,
-                  maxValue: maxPlausibleValue(meter))
-              : LocalOcr.digitsFrom(fullText, meter);
-      final fixed =
-          useAgreed ? (value: local.value, fix: null as String?) : await _applyLearned(meter, local.value);
+      final stopped = cancel != null && cancel.cancelled;
+      say('Számjegyek olvasása…');
+      final local = stopped
+          ? LocalOcrResult(null, '')
+          : useAgreed
+              ? LocalOcrResult(agreedValue, 'live')
+              : cropFile != null
+                  ? await LocalOcr.readThorough(cropFile.path, meter,
+                      enhance: settings.enhanceOcr,
+                      tuning: settings.ocrTuning,
+                      learned: settings.digitMatcher,
+                      minValue: meter == null ? null : lastConfirmed(meter.id)?.value,
+                      maxValue: maxPlausibleValue(meter),
+                      cancel: cancel,
+                      onProgress: (stage, done, all, best) {
+                        final b = best?.value == null
+                            ? 'még nincs érték'
+                            : 'eddigi érték: ${best!.value!.toStringAsFixed(meter?.decDigits ?? 3)}';
+                        say('Módszer: $stage ($done/$all kész)\n$b');
+                      })
+                  : LocalOcr.digitsFrom(fullText, meter);
+      final wasStopped = cancel != null && cancel.cancelled;
+      final fixed = (useAgreed || wasStopped)
+          ? (value: local.value, fix: null as String?)
+          : await _applyLearned(meter, local.value);
       final switched = meter != null && meter.id != match.meterId;
 
       final r = Reading(
@@ -495,7 +521,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         localValue: fixed.value,
         localRaw: local.raw,
         localFix: fixed.fix,
-        aiStatus: (settings.autoProcess && settings.active != null) ? 'pending' : 'none',
+        aiStatus: (!wasStopped && settings.autoProcess && settings.active != null) ? 'pending' : 'none',
         barcode: match.barcode,
         matchMethod: switched ? 'live' : match.method,
         matchScore: (switched || match.method == null) ? null : match.score,

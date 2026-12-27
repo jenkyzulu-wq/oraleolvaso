@@ -923,15 +923,38 @@ class FramePainter extends CustomPainter {
     c(rect.bottomLeft, 1, -1);
     c(rect.bottomRight, -1, -1);
 
-    // pásztázó vonal
+    // pásztázó vonal: izzó csík, mögötte elhalványuló fénnyel
     final y = rect.top + 6 + (rect.height - 12) * Curves.easeInOut.transform(anim.value);
-    canvas.drawLine(
-      Offset(rect.left + 10, y),
-      Offset(rect.right - 10, y),
+    final down = anim.status != AnimationStatus.reverse;
+    canvas.save();
+    canvas.clipRRect(rrect);
+    final tail = Rect.fromLTRB(rect.left, down ? y - 34 : y, rect.right, down ? y : y + 34);
+    canvas.drawRect(
+      tail,
       Paint()
-        ..strokeWidth = 2
-        ..color = color.withValues(alpha: 0.85),
+        ..shader = LinearGradient(
+          begin: down ? Alignment.bottomCenter : Alignment.topCenter,
+          end: down ? Alignment.topCenter : Alignment.bottomCenter,
+          colors: [color.withValues(alpha: 0.38), color.withValues(alpha: 0)],
+        ).createShader(tail),
     );
+    final from = Offset(rect.left + 10, y), to = Offset(rect.right - 10, y);
+    canvas.drawLine(
+      from,
+      to,
+      Paint()
+        ..strokeWidth = 8
+        ..color = color.withValues(alpha: 0.7)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+    );
+    canvas.drawLine(
+      from,
+      to,
+      Paint()
+        ..strokeWidth = 1.6
+        ..color = Colors.white.withValues(alpha: 0.9),
+    );
+    canvas.restore();
   }
 
   @override

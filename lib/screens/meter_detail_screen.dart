@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../widgets/fx.dart';
 import '../widgets/comparison_card.dart';
 import '../widgets/month_charts.dart';
 import '../widgets/readings_table.dart';
@@ -83,6 +84,10 @@ class _MeterDetailScreenState extends State<MeterDetailScreen> {
     app.settings.chartBarDays = _barDays;
     app.saveSettings();
   }
+
+  /// A statisztikai csempék egymás után úsznak be.
+  List<Widget> _staggered(List<Widget> tiles) =>
+      [for (var i = 0; i < tiles.length; i++) Appear(order: i, child: tiles[i])];
 
   List<Widget> _windowTiles(Meter meter, WindowStats w, int d) {
     final u = meter.unit;
@@ -268,7 +273,7 @@ class _MeterDetailScreenState extends State<MeterDetailScreen> {
           Wrap(
             spacing: 8,
             runSpacing: 8,
-            children: [
+            children: _staggered([
               if (w != null) ..._windowTiles(meter, w, statD),
               _StatTile('Összes fogyasztás', '${_n(stats.total)} ${meter.unit}'),
               _StatTile('Napi átlag (összes adat)', '${_n(stats.avgPerDay, dec: 3)} ${meter.unit}'),
@@ -282,7 +287,7 @@ class _MeterDetailScreenState extends State<MeterDetailScreen> {
                   'Előző hónap${months[months.length - 2].partial ? ' (részleges)' : ''}',
                   '${_n(months[months.length - 2].consumption)} ${meter.unit}',
                 ),
-            ],
+            ]),
           ),
           if (w == null)
             const Padding(
@@ -310,7 +315,9 @@ class _MeterDetailScreenState extends State<MeterDetailScreen> {
           SizedBox(
             height: 220,
             child: wRead != null
-                ? _ReadingsChart(stats: stats, window: wRead, meter: meter)
+                ? Reveal(
+                    key: ValueKey('r$readD'),
+                    child: _ReadingsChart(stats: stats, window: wRead, meter: meter))
                 : const Center(child: Text('Legalább 2 jóváhagyott mérés kell a grafikonhoz')),
           ),
           const SizedBox(height: 16),
@@ -337,14 +344,16 @@ class _MeterDetailScreenState extends State<MeterDetailScreen> {
           SizedBox(
             height: 220,
             child: bk.items.isNotEmpty
-                ? _BucketChart(buckets: bk.items, stepDays: bk.stepDays, meter: meter)
+                ? Reveal(
+                    key: ValueKey('b$barD'),
+                    child: _BucketChart(buckets: bk.items, stepDays: bk.stepDays, meter: meter))
                 : const Center(child: Text('Még nincs elég adat')),
           ),
           const SizedBox(height: 16),
 
           // --- Fix havi diagram és egy kiválasztható hónap lefutása ---
           if (stats.hasData) ...[
-            MonthlyBarsCard(meter: meter, stats: stats),
+            Reveal(child: MonthlyBarsCard(meter: meter, stats: stats)),
             const SizedBox(height: 8),
             SmoothMonthCard(meter: meter, stats: stats),
             const SizedBox(height: 16),

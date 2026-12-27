@@ -124,6 +124,7 @@ class Settings {
   int themeVer; // téma-migráció: 1 = a Mérőóra színvilág és az Agyag stílus az alap
   int paletteIndex;
   bool amoled;
+  bool effects; // látványos effektek és animációk
   String controlStyle; // modern | simple | raised | inset | glossy | retro | steampunk | clay
 
   // A kameranézet keretének utolsó helyzete (a nézet méretéhez viszonyított törtek)
@@ -175,7 +176,8 @@ class Settings {
     this.themeVer = 1,
     this.paletteIndex = 8, // Mérőóra (a nyitóképernyő színei)
     this.amoled = false,
-    this.controlStyle = 'modern',
+    this.controlStyle = 'clay',
+    this.effects = true,
     this.frameCx = 0.5,
     this.frameCy = 0.5,
     this.frameW = 0.88,
@@ -245,6 +247,7 @@ class Settings {
         'paletteIndex': paletteIndex,
         'amoled': amoled,
         'controlStyle': controlStyle,
+        'effects': effects,
         'frameCx': frameCx,
         'frameCy': frameCy,
         'frameW': frameW,
@@ -302,6 +305,7 @@ class Settings {
         paletteIndex: ((j['themeVer'] as int?) ?? 0) < 1 ? 8 : ((j['paletteIndex'] as int?) ?? 8),
         amoled: (j['amoled'] as bool?) ?? false,
         controlStyle: ((j['themeVer'] as int?) ?? 0) < 1 ? 'clay' : ((j['controlStyle'] as String?) ?? 'clay'),
+        effects: (j['effects'] as bool?) ?? true,
         frameCx: (j['frameCx'] as num?)?.toDouble() ?? 0.5,
         frameCy: (j['frameCy'] as num?)?.toDouble() ?? 0.5,
         frameW: (j['frameW'] as num?)?.toDouble() ?? 0.88,

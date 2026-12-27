@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'control_style.dart';
 import 'settings.dart';
+import 'widgets/fx.dart';
 
 /// Választható színvilágok (a Material 3 színsémát ebből a színből generáljuk).
 const List<({String name, Color color})> kPalettes = [
@@ -176,6 +177,9 @@ ThemeData buildTheme(Settings s, Brightness brightness) {
     extensions: [ControlStyleExt(cs)],
     colorScheme: scheme,
     fontFamily: steam ? 'serif' : null,
+    pageTransitionsTheme: s.effects
+        ? const PageTransitionsTheme(builders: {TargetPlatform.android: FxPageTransitionsBuilder()})
+        : null,
     scaffoldBackgroundColor: scheme.surface,
     appBarTheme: AppBarTheme(
       centerTitle: false,

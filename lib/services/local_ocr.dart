@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -30,6 +31,17 @@ class OcrText {
   final List<OcrLine> lines;
   const OcrText(this.text, this.lines);
   static const empty = OcrText('', []);
+}
+
+/// Megszakítható olvasás: a felhasználó leállíthatja a feldolgozást.
+class OcrCancel {
+  bool cancelled = false;
+  final Completer<void> _c = Completer<void>();
+  Future<void> get future => _c.future;
+  void cancel() {
+    cancelled = true;
+    if (!_c.isCompleted) _c.complete();
+  }
 }
 
 class LocalOcrResult {
@@ -330,6 +342,41 @@ class LocalOcr {
       {bool enhance = false,
       OcrTuning tuning = const OcrTuning(),
       List<Map<String, dynamic>>? trace,
+      double? minValue,
+      double? maxValue,
+      bool learned = true,
+      bool cropped = true}) async {
+    final r = await _read0(path, meter,
+        enhance: enhance,
+        tuning: tuning,
+        trace: trace,
+        minValue: minValue,
+        maxValue: maxValue,
+        learned: learned,
+        cropped: cropped);
+    return _guard(r, meter, minValue, maxValue, trace);
+  }
+
+  /// Végső védelem: egyik olvasási út (szavazás, tanult/ML Kit keverés, szegmens-olvasó) sem
+  /// adhat vissza a tartományon kívüli értéket. Ha a számjegyek vége a tartományból pótolható,
+  /// azt adja, különben nincs olvasat.
+  static LocalOcrResult _guard(
+      LocalOcrResult r, Meter? meter, double? lo, double? hi, List<Map<String, dynamic>>? trace) {
+    if (meter == null || r.value == null || inRange(r.value!, lo, hi)) return r;
+    final fixed = decodeInRange(r.raw.replaceAll(RegExp(r'[^0-9]'), ''), meter, lo, hi);
+    trace?.add({
+      'part': 'ésszerűségi ellenőrzés',
+      'megjegyzés': 'a végső olvasat tartományon kívüli volt',
+      'olvasat': r.value,
+      'javított': fixed?.value,
+    });
+    return fixed == null ? LocalOcrResult(null, r.raw, split: r.split) : fixed;
+  }
+
+  static Future<LocalOcrResult> _read0(String path, Meter? meter,
+      {bool enhance = false,
+      OcrTuning tuning = const OcrTuning(),
+      List<Map<String, dynamic>>? trace,
 
       /// Az óra utolsó elfogadott értéke: ennél kisebb olvasatot nem fogadunk el.
       double? minValue,
@@ -426,26 +473,65 @@ class LocalOcr {
       double? minValue,
       double? maxValue,
       bool learned = true,
-      bool cropped = true}) async {
+      bool cropped = true,
+
+      /// A felhasználó leállíthatja: ekkor a már kész módszerek eredményéből dolgozik tovább.
+      OcrCancel? cancel,
+
+      /// Folyamatjelzés: a kész módszer neve, sorszáma, az összes módszer és az eddigi legjobb olvasat.
+      void Function(String stage, int done, int all, LocalOcrResult? best)? onProgress}) async {
     final total = meter == null ? null : meter.intDigits + meter.decDigits;
     bool good(LocalOcrResult r) =>
         r.value != null && (total == null || r.raw.replaceAll(RegExp(r'[^0-9]'), '').length == total);
-    final plans = <(String, OcrTuning, bool)>[
-      ('beállított', tuning, enhance),
-      ('alap többváltozatos', const OcrTuning(), true),
-      if (tuning.splitOn) ('szétvágás nélkül', tuning.copyWith(splitMode: 'off'), true),
+    final plans = <(String, OcrTuning, bool, bool)>[
+      ('beállított', tuning, enhance, learned),
+      ('alap többváltozatos', const OcrTuning(), true, learned),
+      if (tuning.splitOn) ('szétvágás nélkül', tuning.copyWith(splitMode: 'off'), true, learned),
+      if (learned && cropped && meter != null && !meter.isLcd) ('csak ML Kit (kontroll)', const OcrTuning(), true, false),
     ];
     final seen = <String>{};
     final tried = <LocalOcrResult>[];
-    for (final (name, t, enh) in plans) {
-      final key = '${jsonEncode(t.toJson())}|$enh';
+    var done = 0;
+    for (final (name, t, enh, lrn) in plans) {
+      final key = '${jsonEncode(t.toJson())}|$enh|$lrn';
       if (!seen.add(key)) continue;
-      final r = await read(path, meter,
-          enhance: enh, tuning: t, trace: trace, minValue: minValue, maxValue: maxValue, learned: learned, cropped: cropped);
+      if (cancel?.cancelled == true) break;
+      onProgress?.call(name, done, plans.length, _bestOf(tried, meter, total, minValue, maxValue));
+      final run = read(path, meter,
+          enhance: enh,
+          tuning: t,
+          trace: trace,
+          minValue: minValue,
+          maxValue: maxValue,
+          learned: lrn,
+          cropped: cropped);
+      final r = cancel == null ? await run : await Future.any<LocalOcrResult?>([run, cancel.future.then((_) => null)]);
+      if (r == null) break; // leállították
+      done++;
       trace?.add({'part': 'alapos olvasás', 'módszer': name, 'érték': r.value, 'nyers': r.raw, 'teljes': good(r)});
-      if (good(r)) return r;
       tried.add(r);
+      onProgress?.call(name, done, plans.length, _bestOf(tried, meter, total, minValue, maxValue));
     }
+    if (tried.isEmpty) return LocalOcrResult(null, '');
+    return _bestOf(tried, meter, total, minValue, maxValue) ?? tried.first;
+  }
+
+  /// A kész olvasatok közös eredménye: a teljes hosszúságú, a tartományba eső olvasatok
+  /// számjegyenkénti szavazása; ha nincs ilyen, a legtöbbször előforduló érték.
+  static LocalOcrResult? _bestOf(
+      List<LocalOcrResult> tried, Meter? meter, int? total, double? minValue, double? maxValue) {
+    if (tried.isEmpty) return null;
+    final goods = [
+      for (final r in tried)
+        if (r.value != null &&
+            (total == null || r.raw.replaceAll(RegExp(r'[^0-9]'), '').length == total) &&
+            inRange(r.value!, minValue, maxValue))
+          r
+    ];
+    if (goods.isNotEmpty && meter != null) {
+      return _guard(consensus(goods, meter), meter, minValue, maxValue, null);
+    }
+    if (goods.isNotEmpty) return goods.first;
     final counts = <double, int>{};
     for (final r in tried) {
       if (r.value != null) counts[r.value!] = (counts[r.value!] ?? 0) + 1;

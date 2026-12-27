@@ -283,3 +283,7 @@ Az automatikus keresés legalább 10 különböző 100%-os beállításig folyta
 - **Responzív élő olvasás**: a feldolgozás átfed a következő felvétellel; a tanult sablonok biztos olvasata azonnal megjelenik a számlapon, az ML Kit háttérben ellenőriz (a számlap alatt: „egyezik” / „más értéket lát”), és az Elfogadom azonnal használható. A tanult motor biztos olvasata eggyel kevesebb egyező képkockát kér.
 - **Frissítés az alkalmazásból**: a Névjegy > Frissítés keresése új verziónál „Frissítés letöltése és telepítése” gombot ad. Az app az APK-t az ideiglenes mappájába tölti (méret és SHA-256 ellenőrzéssel), elindítja az Android telepítőt, a letöltött fájlt pedig az új verzió első indításakor törli. Az Android biztonsági okból a telepítést mindig megerősítteti veled, ezt az app nem tudja kihagyni; az első alkalommal az „ismeretlen alkalmazások telepítése” engedélyt is meg kell adnod az Óraleolvasónak. A frissítésnek ugyanazzal az aláírással kell készülnie (az `oraleolvaso-signing` kulcs), különben az Android elutasítja.
 
+
+- **Fénykép utáni olvasás:** minden módszer lefut és szavaz a legpontosabb értékért; a folyamatjelző ablakban látszik az aktuális módszer és az eddigi érték, a „Leállítás, kézi megadás” gombbal bármikor leállítható, és az értéket kézzel adhatod meg vagy pontosíthatod.
+
+- **Látványos effektek:** pörgő számdobok, élő háttér, 3D-s kártyák, konfetti mentéskor, animált átmenetek és diagramok. A Beállítások > Megjelenés alatt kikapcsolható (akkukímélés).

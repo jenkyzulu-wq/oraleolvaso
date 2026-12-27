@@ -1,3 +1,11 @@
-- LCD (hétszegmenses) kijelző: új, saját szegmens-olvasó. Nem szövegfelismerés: a kivágott számsort kétszínűre küszöböli (sötét-világos és fordított polaritást is próbál), számjegyekre vágja (a tizedespontot és a kis jeleket, így a fogyasztásjelzőt is kihagyja), és minden számjegynél a hét szegmens meglétéből dekódol.
-- LCD ésszerűségi szabályok: az olvasat nem lehet csupa 0, nem lehet „sok 8-as” (a kijelző próbaképe), nem lehet kisebb az előző értéknél és nem nagyobb a megengedett növekedésnél. Ha nem teljes az olvasat, a tartomány segít az utolsó számjegyeknél.
-- LCD-nél az ML Kit csak tartalék: az ésszerűtlen olvasatát (0, 8888…, kisebb az előzőnél) elveti. A napló új részei: „szegmens-olvasó”, „ésszerűségi ellenőrzés”.
+- Gördülő számjegyes óránál (pl. gáz) az első számjegyekbe többé nem kerülhet értelmetlen érték: minden olvasási út végén új védelem ellenőrzi, hogy az eredmény a tartományban van-e (nem kisebb az előzőnél, nem nagyobb a megengedettnél); ha nem, a számjegyek végét pótolja a tartományból, különben nincs olvasat.
+- Ha még kevés az előzmény a napi átlaghoz (0–1 elfogadott leolvasás, vagy fél napnál rövidebb időtáv), durva felső korlát él: az utolsó érték + 10^(egész számjegyek − 2) (5 egész számjegynél +1000). A beállított fix növekedés vagy az átlag ezt felülírja.
+- Fénykép készítése (nem az élő elfogadás) után a program minden módszerrel a lehető legpontosabb értéket keresi: beállított, alap többváltozatos, szétvágás nélküli és csak ML Kit kontroll-olvasás is lefut, majd a tartományba eső, teljes hosszúságú olvasatokból számjegyenkénti szavazással adja a végső értéket (korábban az első teljes olvasatnál megállt).
+- Folyamatjelző ablak: mutatja az éppen futó módszert, hány kész, és az eddigi legjobb értéket. A „Leállítás, kézi megadás” gomb azonnal leállítja az olvasást és érték nélkül nyitja meg az ellenőrző képernyőt, ahol kézzel adható meg az érték (ilyenkor az AI sem tölti ki automatikusan). Ha a program hozta az értéket, az ellenőrző képernyőn pontosítható.
+- Látványos effektek: a számlálódobok megjelenéskor beforognak, változáskor mechanikusan gördülnek, henger hatású árnyékolással.
+- Élő háttér a kezdőlapon (úszó meleg fényfoltok és számjegyek), lépcsőzetesen beúszó, érintésre 3D-ben dőlő órakártyák, lüktető „Leolvasás” gomb.
+- Sikeres mentéskor konfetti, lökéshullám és animált pipa.
+- Animált nyitóképernyő (közelítő kép, beugró betűk), új lapváltási átmenet, forgó szkenner a feldolgozás alatt.
+- Kirajzolódó diagramok, beúszó statisztikai csempék és összefoglaló sorok, rugós mutató a P1 műszereken, izzó pásztázó vonal a kamerán.
+- Új kapcsoló: Beállítások > Megjelenés > Látványos effektek és animációk. A rendszer „animációk eltávolítása” beállítását is követi.
+- Javítás: új telepítéskor is az Agyag (mérőóra) stílus az alapértelmezett.

@@ -6,6 +6,7 @@ import '../app_state.dart';
 import '../models.dart';
 import '../services/digit_learning.dart';
 import '../services/serial_finder.dart';
+import '../widgets/fx.dart';
 import '../widgets/reading_image.dart';
 import '../widgets/odometer.dart';
 import '../widgets/reading_summary.dart';
@@ -25,6 +26,7 @@ class ReviewScreen extends StatefulWidget {
 class _ReviewScreenState extends State<ReviewScreen> {
   final _ctrl = TextEditingController();
   bool _touched = false;
+  bool _saving = false;
 
   /// Ennyi magasság alatt (pl. fekvő tájolás) a tartalom görgethető lesz.
   static const double _minFitHeight = 600;
@@ -68,7 +70,18 @@ class _ReviewScreenState extends State<ReviewScreen> {
     if (ok == true && double.tryParse(text) != null) _setText(text);
   }
 
+  /// Dupla koppintás ellen: mentés közben (a konfetti alatt is) nem indul újabb mentés.
   Future<void> _save(AppState app, Reading r) async {
+    if (_saving) return;
+    _saving = true;
+    try {
+      await _doSave(app, r);
+    } finally {
+      _saving = false;
+    }
+  }
+
+  Future<void> _doSave(AppState app, Reading r) async {
     final v = _parse();
     if (v == null) {
       ScaffoldMessenger.of(context)
@@ -98,6 +111,11 @@ class _ReviewScreenState extends State<ReviewScreen> {
       if (ok != true) return;
     }
     await app.confirm(r, v);
+    if (mounted) celebrate(context);
+    // a konfetti látszódjon, mielőtt az összefoglaló ablak megnyílik
+    if (mounted && FxScope.on(context) && app.settings.showSummary) {
+      await Future<void>.delayed(const Duration(milliseconds: 750));
+    }
     if (mounted && app.settings.showSummary) await showReadingSummary(context, app, r);
     if (mounted) Navigator.pop(context);
   }

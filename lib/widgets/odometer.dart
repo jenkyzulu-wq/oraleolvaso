@@ -3,54 +3,145 @@ import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'fx.dart';
 import 'lcd.dart';
 
 const _darkDrum = [Color(0xFF2E2E31), Color(0xFF18181A), Color(0xFF2E2E31)];
 const _redDrum = [Color(0xFF8E1B14), Color(0xFFB3261E), Color(0xFF8E1B14)];
 
-/// Egyetlen "gördülő" számjegy: sötét (egész) vagy piros (tizedes) dob, animált váltással.
-class OdometerDrum extends StatelessWidget {
+/// Egyetlen "gördülő" számjegy: sötét (egész) vagy piros (tizedes) dob, henger hatású
+/// árnyékolással. Megjelenéskor beforog a helyére, változáskor gördül.
+class OdometerDrum extends StatefulWidget {
   final String text;
   final double height;
   final bool red;
 
-  const OdometerDrum({super.key, required this.text, required this.height, this.red = false});
+  /// A dob sorszáma balról: a jobbrább állók tovább pörögnek.
+  final int order;
+
+  const OdometerDrum(
+      {super.key, required this.text, required this.height, this.red = false, this.order = 0});
 
   @override
-  Widget build(BuildContext context) {
-    final reduce = MediaQuery.of(context).disableAnimations;
-    return Container(
-      width: height * 0.68,
-      height: height,
-      margin: const EdgeInsets.symmetric(horizontal: 1.5),
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: red ? _redDrum : _darkDrum,
-          stops: const [0, 0.5, 1],
-        ),
-        borderRadius: BorderRadius.circular(height * 0.14),
-        border: Border.all(color: Colors.black54, width: 0.8),
-      ),
-      child: AnimatedSwitcher(
-        duration: reduce ? Duration.zero : const Duration(milliseconds: 220),
-        transitionBuilder: (child, anim) => SlideTransition(
-          position: Tween<Offset>(begin: const Offset(0, 0.6), end: Offset.zero).animate(anim),
-          child: FadeTransition(opacity: anim, child: child),
-        ),
+  State<OdometerDrum> createState() => _OdometerDrumState();
+}
+
+class _OdometerDrumState extends State<OdometerDrum> with SingleTickerProviderStateMixin {
+  late final AnimationController _c;
+  double _from = 0, _to = 0;
+  bool _started = false;
+
+  double get _pos => _from + (_to - _from) * Curves.easeOutCubic.transform(_c.value);
+
+  @override
+  void initState() {
+    super.initState();
+    _c = AnimationController(vsync: this, value: 1);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    final d = int.tryParse(widget.text);
+    if (d == null) return;
+    _to = d.toDouble();
+    _from = _to;
+    if (FxScope.on(context)) {
+      // beforgás: annál több fordulat, minél jobbra áll a dob
+      _from = _to - (7 + widget.order * 2);
+      _c.duration = Duration(milliseconds: 650 + widget.order * 120);
+      _c.forward(from: 0);
+    }
+  }
+
+  @override
+  void didUpdateWidget(OdometerDrum old) {
+    super.didUpdateWidget(old);
+    if (old.text == widget.text) return;
+    final d = int.tryParse(widget.text);
+    if (d == null) return;
+    if (int.tryParse(old.text) == null || !FxScope.on(context)) {
+      _from = _to = d.toDouble();
+      _c.value = 1;
+      return;
+    }
+    // a rövidebb irányba gördül (9 -> 0 előre, 0 -> 9 hátra)
+    final cur = _pos;
+    var delta = (d - cur) % 10;
+    if (delta > 5) delta -= 10;
+    _from = cur;
+    _to = cur + delta;
+    _c.duration = const Duration(milliseconds: 240);
+    _c.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  Widget _glyph(String t) => Center(
         child: Text(
-          text,
-          key: ValueKey(text),
+          t,
           style: TextStyle(
             color: Colors.white,
-            fontSize: height * 0.6,
+            fontSize: widget.height * 0.6,
             fontWeight: FontWeight.w700,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final h = widget.height;
+    final radius = BorderRadius.circular(h * 0.14);
+    return Container(
+      width: h * 0.68,
+      height: h,
+      margin: const EdgeInsets.symmetric(horizontal: 1.5),
+      clipBehavior: Clip.hardEdge,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: widget.red ? _redDrum : _darkDrum,
+          stops: const [0, 0.5, 1],
+        ),
+        borderRadius: radius,
       ),
+      foregroundDecoration: BoxDecoration(
+        borderRadius: radius,
+        border: Border.all(color: Colors.black54, width: 0.8),
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0x80000000), Color(0x00000000), Color(0x1FFFFFFF), Color(0x00000000), Color(0x80000000)],
+          stops: [0, 0.28, 0.45, 0.72, 1],
+        ),
+      ),
+      child: int.tryParse(widget.text) == null
+          ? _glyph(widget.text)
+          : AnimatedBuilder(
+              animation: _c,
+              builder: (_, __) {
+                final pos = _pos;
+                final base = pos.floor();
+                final frac = pos - base;
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Transform.translate(offset: Offset(0, -frac * h), child: _glyph('${base % 10}')),
+                    if (frac > 0.001)
+                      Transform.translate(
+                          offset: Offset(0, (1 - frac) * h), child: _glyph('${(base + 1) % 10}')),
+                  ],
+                );
+              },
+            ),
     );
   }
 }
@@ -98,9 +189,11 @@ class OdometerView extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            for (final d in ints) OdometerDrum(text: d, height: size),
+            for (var i = 0; i < ints.length; i++)
+              OdometerDrum(text: ints[i], height: size, order: i),
             if (decs.isNotEmpty) SizedBox(width: size * 0.12),
-            for (final d in decs) OdometerDrum(text: d, height: size, red: true),
+            for (var i = 0; i < decs.length; i++)
+              OdometerDrum(text: decs[i], height: size, red: true, order: ints.length + i),
           ],
         ),
       ),
@@ -175,7 +268,7 @@ class _OdometerInputState extends State<OdometerInput> {
                   _acc -= _dragStep;
                 }
               },
-              child: OdometerDrum(text: digit, height: h, red: red),
+              child: OdometerDrum(text: digit, height: h, red: red, order: i),
             ),
             InkResponse(
               onTap: () => _step(i, -1),

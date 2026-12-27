@@ -240,6 +240,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
               app.saveSettings();
             },
           ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Látványos effektek és animációk'),
+            subtitle: const Text('Pörgő számdobok, élő háttér, konfetti, átmenetek. Kikapcsolva kíméli az akkut.'),
+            value: s.effects,
+            onChanged: (v) {
+              s.effects = v;
+              app.saveSettings();
+            },
+          ),
           const SizedBox(height: 8),
           Text('Kezelőelemek kinézete', style: Theme.of(context).textTheme.bodyMedium),
           const SizedBox(height: 8),

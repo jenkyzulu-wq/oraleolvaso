@@ -7,6 +7,7 @@ import 'app_state.dart';
 import 'services/update_service.dart';
 import 'splash.dart';
 import 'theme.dart';
+import 'widgets/fx.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -26,7 +27,7 @@ class MeterApp extends StatelessWidget {
     // Csak a megjelenés beállításainak változására építjük újra a MaterialApp-ot.
     context.select<AppState, String>((a) {
       final s = a.settings;
-      return '${s.themeMode}|${s.paletteIndex}|${s.amoled}|${s.controlStyle}';
+      return '${s.themeMode}|${s.paletteIndex}|${s.amoled}|${s.controlStyle}|${s.effects}';
     });
     final s = context.read<AppState>().settings;
 
@@ -40,6 +41,7 @@ class MeterApp extends StatelessWidget {
         'dark' => ThemeMode.dark,
         _ => ThemeMode.system,
       },
+      builder: (context, child) => FxScope(enabled: s.effects, child: child!),
       home: const SplashGate(),
     );
   }

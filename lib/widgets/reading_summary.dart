@@ -5,6 +5,7 @@ import '../format.dart';
 import '../models.dart';
 import '../services/billing.dart';
 import '../services/stats.dart';
+import 'fx.dart';
 
 String _duration(Duration d) {
   if (d.inHours >= 48) return '${d.inDays} nap';
@@ -33,7 +34,9 @@ Future<void> showReadingSummary(BuildContext context, AppState app, Reading r) {
       content: SizedBox(
         width: double.maxFinite,
         child: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, children: rows),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (var i = 0; i < rows.length; i++) Appear(order: i + 1, child: rows[i]),
+          ]),
         ),
       ),
       actions: [

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'fx.dart';
 import 'traffic_light.dart';
 
 /// Egy színes sáv a mérőóra skáláján ([from]..[to] a mért érték egységében).
@@ -37,14 +38,19 @@ class Gauge extends StatelessWidget {
       child: ExcludeSemantics(
         child: AspectRatio(
           aspectRatio: 1.25,
-          child: CustomPaint(
-            painter: _GaugePainter(
-              value: value,
-              min: min,
-              max: max,
-              zones: zones,
-              needle: scheme.onSurface,
-              track: scheme.outlineVariant,
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(begin: min, end: value ?? min),
+            duration: FxScope.on(context) ? const Duration(milliseconds: 900) : Duration.zero,
+            curve: Curves.easeOutBack,
+            builder: (_, v, __) => CustomPaint(
+              painter: _GaugePainter(
+                value: value == null ? null : v,
+                min: min,
+                max: max,
+                zones: zones,
+                needle: scheme.onSurface,
+                track: scheme.outlineVariant,
+              ),
             ),
           ),
         ),

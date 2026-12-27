@@ -1,9 +1,11 @@
 
 import 'package:flutter/material.dart';
+import '../services/local_ocr.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../widgets/fx.dart';
 import '../widgets/reading_image.dart';
 import '../app_state.dart';
 import '../format.dart';
@@ -47,16 +49,47 @@ class HomeScreen extends StatelessWidget {
       {double? value, int? meterId}) async {
     final app = context.read<AppState>();
     final nav = Navigator.of(context);
+    final cancel = OcrCancel();
+    final progress = ValueNotifier<String>('Feldolgozás…');
     showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => const Center(child: CircularProgressIndicator()),
+      builder: (_) => PopScope(
+        canPop: false,
+        child: AlertDialog(
+          title: const Text('Leolvasás folyamatban'),
+          content: ValueListenableBuilder<String>(
+            valueListenable: progress,
+            builder: (_, text, __) => Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Center(child: ScanSpinner()),
+                const SizedBox(height: 16),
+                Text(text),
+                const SizedBox(height: 8),
+                const Text('Minden módszerrel a lehető legpontosabb értéket keresi. '
+                    'Leállíthatod és kézzel is megadhatod; a talált értéket a következő képernyőn pontosíthatod.',
+                    style: TextStyle(fontSize: 12)),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: cancel.cancel,
+              child: const Text('Leállítás, kézi megadás'),
+            ),
+          ],
+        ),
+      ),
     );
     Reading r;
     try {
-      r = await app.addPhoto(path, crop: crop, agreedValue: value, agreedMeterId: meterId);
+      r = await app.addPhoto(path,
+          crop: crop, agreedValue: value, agreedMeterId: meterId, cancel: cancel, progress: progress);
     } finally {
       nav.pop(); // töltésjelző
+      progress.dispose();
     }
     nav.push(MaterialPageRoute(builder: (_) => ReviewScreen(readingId: r.id!)));
   }
@@ -118,17 +151,25 @@ class HomeScreen extends StatelessWidget {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        icon: const Icon(Icons.photo_camera),
-        label: const Text('Leolvasás'),
-        onPressed: () => _capture(context),
+      floatingActionButton: Pulse(
+        radius: controlStyleOf(context).cardRadius,
+        child: FloatingActionButton.extended(
+          icon: const Icon(Icons.photo_camera),
+          label: const Text('Leolvasás'),
+          onPressed: () => _capture(context),
+        ),
       ),
-      body: ListView(
+      body: AmbientBackground(
+        child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
         children: [
           if (pending.isNotEmpty) ...[
             const _SectionTitle('Ellenőrzésre vár'),
-            for (final r in pending) _PendingTile(reading: r),
+            for (var i = 0; i < pending.length; i++)
+              Appear(
+                  key: ValueKey('p${pending[i].id}'),
+                  order: i,
+                  child: _PendingTile(reading: pending[i])),
             const SizedBox(height: 12),
           ],
           Row(
@@ -150,8 +191,13 @@ class HomeScreen extends StatelessWidget {
                 'és a leolvasás közben is létrehozhatod.',
               ),
             ),
-          for (final m in app.meters) _MeterCard(meter: m),
+          for (var i = 0; i < app.meters.length; i++)
+            Appear(
+                key: ValueKey('m${app.meters[i].id}'),
+                order: i + pending.length + 1,
+                child: Tilt(child: _MeterCard(meter: app.meters[i]))),
         ],
+      ),
       ),
     );
   }
