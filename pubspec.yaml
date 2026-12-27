@@ -1,7 +1,7 @@
 name: meter_reader
 description: Gáz- és vízóra leolvasó, offline-first, szerkeszthető AI végponttal.
 publish_to: none
-version: 0.7.10+710
+version: 0.7.11+711
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
@@ -39,3 +39,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/branding/splash.jpg
+    - assets/models/digit_net.bin

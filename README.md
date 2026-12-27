@@ -287,3 +287,12 @@ Az automatikus keresés legalább 10 különböző 100%-os beállításig folyta
 - **Fénykép utáni olvasás:** minden módszer lefut és szavaz a legpontosabb értékért; a folyamatjelző ablakban látszik az aktuális módszer és az eddigi érték, a „Leállítás, kézi megadás” gombbal bármikor leállítható, és az értéket kézzel adhatod meg vagy pontosíthatod.
 
 - **Látványos effektek:** pörgő számdobok, élő háttér, 3D-s kártyák, konfetti mentéskor, animált átmenetek és diagramok. A Beállítások > Megjelenés alatt kikapcsolható (akkukímélés).
+
+## Neurális háló a számdobokhoz
+
+- Kis, csak számjegyeket ismerő konvolúciós háló (`assets/models/digit_net.bin`, kb. 0,4 MB), tiszta Dart kódban fut, külön szálon, plusz csomag és hálózat nélkül.
+- Menete: a számjegyek megkeresése a kivágott számsoron (`digit_locator.dart`), cellánként felismerés (`digit_net.dart`), majd dekódolás az ésszerű tartományon belül. Ha a leggyengébb dob biztossága 75% alatt van, a tanult sablonok és az ML Kit olvas; ha azok sem adnak eredményt, a háló 35% feletti olvasata marad.
+- Alapból szintetikus (számítógéppel rajzolt) számdobokon tanult. A jóváhagyott leolvasásokból a telefonon az utolsó rétege óránként továbbtanul (legalább 5 minta).
+- Csak gördülő számjegyes órára és kivágott számsorra fut; LCD-nél a szegmens-olvasó dolgozik.
+- Kikapcsolás: Beállítások > Beolvasás > Neurális háló (gördülő számjegyek).
+- Újratanítás saját gépen (nem kötelező): `tools/digitnet/README.md`.

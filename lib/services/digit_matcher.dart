@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 
+import 'digit_locator.dart';
+
 /// Tanult számjegy-felismerő (sablonillesztés).
 ///
 /// A kivágott számsort számjegyenként egyenlő cellákra vágja, minden cellát fix méretű,
@@ -76,7 +78,10 @@ class CellArgs {
 
   /// Ha igaz, a cellákról nagyobb, színes előnézeti PNG is készül (a tanító képernyőhöz).
   final bool preview;
-  const CellArgs(this.bytes, this.cells, {this.preview = false});
+
+  /// A talált rács eltolása ennyi dobbal (ha elsőre egy hellyel elcsúszva találta meg).
+  final int shift;
+  const CellArgs(this.bytes, this.cells, {this.preview = false, this.shift = 0});
 }
 
 /// A feldarabolt számsor.
@@ -91,12 +96,13 @@ class CellExtract {
   final List<int> band;
   final int width;
   final int height;
-  const CellExtract(this.prints, this.previews, this.band, this.width, this.height);
+  /// Igaz, ha a számjegyeket egyenként sikerült megtalálni (nem a tartalék vágás).
+  final bool located;
+  const CellExtract(this.prints, this.previews, this.band, this.width, this.height, {this.located = false});
 }
 
-/// A számlap sávjának megkeresése és egyenlő cellákra vágása. A sávot a kép szélének
-/// színétől eltérő pontok sora és oszlopa adja; ha ez nem egyértelmű (pl. LCD), a teljes
-/// kép a sáv.
+/// A számsor cellákra vágása. Először magukat a számjegyeket keresi meg ([locateDigits]);
+/// ha ez nem sikerül, a kép szélének színétől eltérő sávot vágja egyenlő részekre.
 CellExtract? extractCellsSync(CellArgs a) {
   var src = img.decodeImage(a.bytes);
   if (src == null || a.cells < 1) return null;
@@ -107,11 +113,46 @@ CellExtract? extractCellsSync(CellArgs a) {
   final g = Uint8List(w * h);
   for (var y = 0; y < h; y++) {
     for (var x = 0; x < w; x++) {
-      final p = src.getPixel(x, y);
-      g[y * w + x] = (0.299 * p.r + 0.587 * p.g + 0.114 * p.b).round().clamp(0, 255).toInt();
+      // a zöld csatorna: a piros tizedes-keret ugyanolyan sötét benne, mint a fekete dob
+      g[y * w + x] = src.getPixel(x, y).g.toInt().clamp(0, 255).toInt();
     }
   }
 
+  final grid = locateDigits(g, w, h, a.cells);
+  final rects = <(int, int, int, int)>[];
+  List<int> band;
+  if (grid != null) {
+    for (var i = 0; i < a.cells; i++) {
+      final (cx, cy, cwid, chei) = grid.cell(i + a.shift);
+      rects.add((cx.round(), cy.round(), cwid.round(), chei.round()));
+    }
+    band = [rects.first.$1, rects.first.$2, rects.last.$1 + rects.last.$3, rects.last.$2 + rects.last.$4];
+  } else {
+    band = _bandCells(g, w, h, a.cells, rects);
+  }
+
+  final prints = <Uint8List>[];
+  final previews = <Uint8List>[];
+  for (final (rx, ry, rw, rh) in rects) {
+    final px = rx.clamp(0, w - 2).toInt();
+    final py = ry.clamp(0, h - 2).toInt();
+    final cwid = min(max(2, rw), w - px);
+    final chei = min(max(2, rh), h - py);
+    final crop = img.copyCrop(src, x: px, y: py, width: cwid, height: chei);
+    final small = img.copyResize(crop,
+        width: DigitMatcher.cw, height: DigitMatcher.ch, interpolation: img.Interpolation.average);
+    prints.add(_normalize(small));
+    if (a.preview) {
+      final big = img.copyResize(crop, width: 40, height: 60, interpolation: img.Interpolation.average);
+      previews.add(Uint8List.fromList(img.encodePng(big)));
+    }
+  }
+  return CellExtract(prints, previews, band, w, h, located: grid != null);
+}
+
+/// Tartalék vágás: a háttértől eltérő sáv egyenlő részekre osztva. A cellákat a [rects]
+/// listába teszi, és a sávot adja vissza.
+List<int> _bandCells(Uint8List g, int w, int h, int cells, List<(int, int, int, int)> rects) {
   // a háttér világossága: a kép szélső sávjainak mediánja
   final edge = <int>[];
   final bw = max(1, w ~/ 40), bh = max(1, h ~/ 12);
@@ -155,41 +196,25 @@ CellExtract? extractCellsSync(CellArgs a) {
     y0 = 0;
     y1 = h;
   }
-  final bandW = x1 - x0, bandH = y1 - y0;
-  final cellW = bandW / a.cells;
+  final bandH = y1 - y0;
+  final cellW = (x1 - x0) / cells;
   final padX = (cellW * 0.06).round(), padY = (bandH * 0.03).round();
-
-  final prints = <Uint8List>[];
-  final previews = <Uint8List>[];
-  for (var i = 0; i < a.cells; i++) {
+  for (var i = 0; i < cells; i++) {
     final cx0 = (x0 + i * cellW).round() + padX;
     final cx1 = (x0 + (i + 1) * cellW).round() - padX;
-    final cy0 = y0 + padY, cy1 = y1 - padY;
-    final px = cx0.clamp(0, w - 2).toInt();
-    final py = cy0.clamp(0, h - 2).toInt();
-    final cwid = min(max(2, cx1 - cx0), w - px);
-    final chei = min(max(2, cy1 - cy0), h - py);
-    final crop = img.copyCrop(src, x: px, y: py, width: cwid, height: chei);
-    final small = img.copyResize(crop,
-        width: DigitMatcher.cw, height: DigitMatcher.ch, interpolation: img.Interpolation.average);
-    prints.add(_normalize(small));
-    if (a.preview) {
-      final big = img.copyResize(crop, width: 40, height: 60, interpolation: img.Interpolation.average);
-      previews.add(Uint8List.fromList(img.encodePng(big)));
-    }
+    rects.add((cx0, y0 + padY, cx1 - cx0, y1 - y0 - 2 * padY));
   }
-  return CellExtract(prints, previews, [x0, y0, x1, y1], w, h);
+  return [x0, y0, x1, y1];
 }
 
-/// Szürkeárnyalat, majd 2–98%-os kontrasztnyújtás 0..255-re.
+/// A zöld csatorna 2–98%-os kontrasztnyújtással 0..255-re.
 Uint8List _normalize(img.Image im) {
   final n = im.width * im.height;
   final v = Uint8List(n);
   var i = 0;
   for (var y = 0; y < im.height; y++) {
     for (var x = 0; x < im.width; x++) {
-      final p = im.getPixel(x, y);
-      v[i++] = (0.299 * p.r + 0.587 * p.g + 0.114 * p.b).round().clamp(0, 255).toInt();
+      v[i++] = im.getPixel(x, y).g.toInt().clamp(0, 255).toInt();
     }
   }
   final sorted = [...v]..sort();

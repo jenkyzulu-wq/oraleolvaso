@@ -16,6 +16,8 @@ import 'ocr_tuning.dart';
 import 'pipeline.dart';
 import 'digit_learning.dart';
 import 'digit_matcher.dart';
+import 'digit_net_reader.dart';
+import 'digit_net_store.dart';
 import 'digit_store.dart';
 import 'segment_reader.dart';
 
@@ -51,12 +53,16 @@ class LocalOcrResult {
   /// A fekete / piros határ helye a szélesség arányában, ha szétválasztva olvasott.
   final double? split;
 
-  /// Mi olvasott: 'mlkit', 'tanult' (csak a tanult sablonok) vagy 'vegyes' (számjegyenként a kettő).
+  /// Mi olvasott: 'mlkit', 'tanult' (csak a tanult sablonok), 'vegyes' (számjegyenként a kettő)
+  /// vagy 'halo' (a neurális háló).
   final String source;
 
   /// A tanult motor nyers olvasata, a bizonytalan számjegyek helyén `?`-lel (hibakereséshez).
   final String? learned;
-  LocalOcrResult(this.value, this.raw, {this.split, this.source = 'mlkit', this.learned});
+
+  /// A háló bizonyossága (a leggyengébb számjegy valószínűsége), ha a háló olvasott.
+  final double? confidence;
+  LocalOcrResult(this.value, this.raw, {this.split, this.source = 'mlkit', this.learned, this.confidence});
 }
 
 /// Egy motor egy felismerése (naplózáshoz és szavazáshoz).
@@ -345,7 +351,10 @@ class LocalOcr {
       double? minValue,
       double? maxValue,
       bool learned = true,
-      bool cropped = true}) async {
+      bool cropped = true,
+
+      /// A betanított neurális háló használata (csak kivágott, gördülő számsoron).
+      bool net = true}) async {
     final r = await _read0(path, meter,
         enhance: enhance,
         tuning: tuning,
@@ -353,7 +362,8 @@ class LocalOcr {
         minValue: minValue,
         maxValue: maxValue,
         learned: learned,
-        cropped: cropped);
+        cropped: cropped,
+        net: net);
     return _guard(r, meter, minValue, maxValue, trace);
   }
 
@@ -388,10 +398,67 @@ class LocalOcr {
       bool learned = true,
 
       /// Igaz, ha a [path] a kivágott számsor (a tanult illesztő csak ilyenen működik).
-      bool cropped = true}) async {
+      bool cropped = true,
+      bool net = true}) async {
     if (meter != null && meter.isLcd) {
       return _readLcd(path, meter, enhance, tuning, trace, minValue, maxValue);
     }
+    NetReading? nr;
+    if (net && cropped && meter != null) {
+      nr = await _readNet(path, meter, minValue, maxValue, trace);
+      if (nr != null && nr.confidence >= netSure) return _netResult(meter, nr);
+    }
+    final other = await _readClassic(path, meter,
+        enhance: enhance,
+        tuning: tuning,
+        trace: trace,
+        minValue: minValue,
+        maxValue: maxValue,
+        learned: learned,
+        cropped: cropped);
+    // ha a többi módszer semmit nem ad, a kevésbé biztos háló is jobb a semminél
+    if (other.value == null && nr != null && nr.confidence >= netUsable) return _netResult(meter!, nr);
+    return other;
+  }
+
+  /// Ennyi bizonyosság felett a háló olvasata magában is elfogadható.
+  static const double netSure = 0.75;
+
+  /// Ennyi alatt a háló olvasatát nem vesszük figyelembe.
+  static const double netUsable = 0.35;
+
+  static Future<NetReading?> _readNet(String path, Meter meter, double? minValue, double? maxValue,
+      List<Map<String, dynamic>>? trace) async {
+    try {
+      final sw = Stopwatch()..start();
+      final nr = await DigitNetStore.read(await File(path).readAsBytes(), meter, lo: minValue, hi: maxValue);
+      trace?.add({
+        'part': 'neurális háló',
+        if (nr == null) 'megjegyzés': 'a számjegyek helye nem található',
+        if (nr != null) 'számjegyek': nr.digits,
+        if (nr != null) 'tartomány nélkül': nr.raw,
+        if (nr != null) 'valószínűség': [for (final p in nr.probs) double.parse(p.toStringAsFixed(3))],
+        'ms': sw.elapsedMilliseconds,
+      });
+      return nr;
+    } catch (e) {
+      trace?.add({'part': 'neurális háló', 'hiba': '$e'});
+      return null;
+    }
+  }
+
+  static LocalOcrResult _netResult(Meter meter, NetReading nr) => LocalOcrResult(
+      DigitLearning.valueOfDigits(meter, nr.digits), nr.digits,
+      source: 'halo', confidence: nr.confidence);
+
+  static Future<LocalOcrResult> _readClassic(String path, Meter? meter,
+      {bool enhance = false,
+      OcrTuning tuning = const OcrTuning(),
+      List<Map<String, dynamic>>? trace,
+      double? minValue,
+      double? maxValue,
+      bool learned = true,
+      bool cropped = true}) async {
     if (learned && cropped && meter != null && meter.id != null) {
       try {
         final fast = await _fastLearned(path, meter, minValue, maxValue, trace);
@@ -475,6 +542,8 @@ class LocalOcr {
       bool learned = true,
       bool cropped = true,
 
+      bool net = true,
+
       /// A felhasználó leállíthatja: ekkor a már kész módszerek eredményéből dolgozik tovább.
       OcrCancel? cancel,
 
@@ -492,11 +561,27 @@ class LocalOcr {
     final seen = <String>{};
     final tried = <LocalOcrResult>[];
     var done = 0;
+    final useNet = net && cropped && meter != null && !meter.isLcd;
+    final all = plans.length + (useNet ? 1 : 0);
+    LocalOcrResult? fromNet;
+    if (useNet && cancel?.cancelled != true) {
+      onProgress?.call('neurális háló', 0, all, null);
+      final nr = await _readNet(path, meter, minValue, maxValue, trace);
+      done++;
+      if (nr != null && nr.confidence >= netUsable) {
+        final r = _netResult(meter, nr);
+        fromNet = r;
+        // a biztosabb háló-olvasat több szavazatot ér; döntetlennél az első (a háló) nyer
+        final votes = nr.confidence >= 0.9 ? 4 : (nr.confidence >= netSure ? 2 : 1);
+        tried.addAll(List.filled(votes, r));
+      }
+      onProgress?.call('neurális háló', done, all, fromNet);
+    }
     for (final (name, t, enh, lrn) in plans) {
       final key = '${jsonEncode(t.toJson())}|$enh|$lrn';
       if (!seen.add(key)) continue;
       if (cancel?.cancelled == true) break;
-      onProgress?.call(name, done, plans.length, _bestOf(tried, meter, total, minValue, maxValue));
+      onProgress?.call(name, done, all, _bestOf(tried, meter, total, minValue, maxValue));
       final run = read(path, meter,
           enhance: enh,
           tuning: t,
@@ -504,16 +589,19 @@ class LocalOcr {
           minValue: minValue,
           maxValue: maxValue,
           learned: lrn,
-          cropped: cropped);
+          cropped: cropped,
+          net: false);
       final r = cancel == null ? await run : await Future.any<LocalOcrResult?>([run, cancel.future.then((_) => null)]);
       if (r == null) break; // leállították
       done++;
       trace?.add({'part': 'alapos olvasás', 'módszer': name, 'érték': r.value, 'nyers': r.raw, 'teljes': good(r)});
       tried.add(r);
-      onProgress?.call(name, done, plans.length, _bestOf(tried, meter, total, minValue, maxValue));
+      onProgress?.call(name, done, all, _bestOf(tried, meter, total, minValue, maxValue));
     }
     if (tried.isEmpty) return LocalOcrResult(null, '');
-    return _bestOf(tried, meter, total, minValue, maxValue) ?? tried.first;
+    final best = _bestOf(tried, meter, total, minValue, maxValue) ?? tried.first;
+    // ha a szavazás a háló értékét hozta, a forrás is a háló (a tévesztés-javítás nem írja át)
+    return (fromNet != null && best.value == fromNet.value) ? fromNet : best;
   }
 
   /// A kész olvasatok közös eredménye: a teljes hosszúságú, a tartományba eső olvasatok

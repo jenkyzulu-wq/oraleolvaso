@@ -457,6 +457,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
+            title: const Text('Neurális háló (gördülő számjegyek)'),
+            subtitle: const Text(
+                'A számjegyekre betanított, beépített háló offline olvas. Az elfogadott leolvasásaidból '
+                'a telefonon tovább tanul. Ha nem biztos, a többi módszer dönt.'),
+            value: s.digitNet,
+            onChanged: (v) {
+              setState(() => s.digitNet = v);
+              app.saveSettings();
+            },
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
             title: const Text('Ésszerű növekedés korlátja'),
             subtitle: const Text(
                 'Az olvasat nem lehet kisebb az utolsó elfogadott értéknél, és nem lehet sokkal nagyobb sem: '

@@ -1,5 +1,13 @@
 # Valtozasok
 
+## v0.7.11 (2026-12-27)
+
+- Új: beépített neurális háló a gördülő számdobok olvasásához (kb. 0,4 MB, teljesen offline, a tanult sablonok és az ML Kit előtt fut). A félig átfordult dobokat is tanulta. Kikapcsolható: Beállítások > Beolvasás > Neurális háló.
+- A háló az ésszerű tartományon belül dekódol (utolsó elfogadott érték .. legnagyobb megengedett), így a magas helyiértékekre nem kerülhet lehetetlen számjegy; bizonytalan olvasatnál a korábbi módszerek (sablonok, ML Kit) lépnek be.
+- A háló az óra jóváhagyott mintáiból a telefonon továbbtanul (5 mintától). Tanulás előtt ellenőrzi, hogy a kivágott számjegyek illenek-e a jóváhagyott értékhez, hogy elcsúszott kivágásból ne tanuljon.
+- Javítás: a tanult sablonok cellakivágása világos hátterű fotón rossz helyre vágott (a számjegyek aprók és elcsúszottak voltak). Az app most egyenként megkeresi a számjegyeket, és a piros tizedes-keretet is kezeli.
+- A korábban tárolt (rosszul kivágott) számjegyminták automatikusan törlődnek; a Tanult számjegyek képernyőn a „Tanítás a korábbi leolvasásokból” gombbal újra betaníthatók.
+
 ## v0.7.10 (2026-12-27)
 
 - Gördülő számjegyes óránál (pl. gáz) az első számjegyekbe többé nem kerülhet értelmetlen érték: minden olvasási út végén új védelem ellenőrzi, hogy az eredmény a tartományban van-e (nem kisebb az előzőnél, nem nagyobb a megengedettnél); ha nem, a számjegyek végét pótolja a tartományból, különben nincs olvasat.

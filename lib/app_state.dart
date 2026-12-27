@@ -19,7 +19,7 @@ import 'services/update_service.dart';
 import 'services/ai_service.dart';
 import 'services/backup_service.dart';
 import 'services/digit_learning.dart';
-import 'services/digit_matcher.dart';
+import 'services/digit_net_store.dart';
 import 'services/digit_store.dart';
 import 'services/image_prep.dart';
 import 'services/local_ocr.dart';
@@ -199,8 +199,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       _digitStats[meterId] ??= await Db.instance.digitStats(meterId);
 
   /// A helyi felismerés értékének javítása a tanult számjegy-összekeverések alapján.
-  Future<({double? value, String? fix})> _applyLearned(Meter? meter, double? value) async {
-    if (meter == null || meter.id == null || value == null || !settings.learnDigits) {
+  Future<({double? value, String? fix})> _applyLearned(Meter? meter, double? value,
+      {String source = 'mlkit'}) async {
+    // a tanult összekeverések az ML Kit hibái, a háló olvasatát nem írják át
+    if (meter == null || meter.id == null || value == null || !settings.learnDigits || source == 'halo') {
       return (value: value, fix: null);
     }
     final res = DigitLearning.apply(meter, value, await _statsFor(meter.id!));
@@ -242,9 +244,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /// Csak kivágott számsor képéből tanul. Visszaadja az új minták számát.
   Future<int> learnTemplates(Reading r, double value) async {
     final meter = meterById(r.meterId);
-    if (!settings.digitMatcher ||
+    if (!(settings.digitMatcher || settings.digitNet) ||
         meter == null ||
         meter.id == null ||
+        meter.isLcd ||
         !r.imageIsCrop ||
         r.matchMethod == 'p1') {
       return 0;
@@ -253,9 +256,11 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     if (digits == null) return 0;
     final bytes = await imageBytes(r);
     if (bytes == null) return 0;
-    final ex = await DigitStore.cells(bytes, meter);
-    if (ex == null || ex.prints.length != digits.length) return 0;
-    final n = await DigitStore.learn(meter.id!, ex.prints, digits);
+    // csak akkor tanul, ha a számjegyeket egyenként megtalálta, és a cellák illenek a
+    // jóváhagyott értékhez (különben rossz mintát tárolna)
+    final prints = await DigitNetStore.verifiedCells(bytes, [for (final c in digits.split('')) int.parse(c)]);
+    if (prints == null) return 0;
+    final n = await DigitStore.learn(meter.id!, prints, digits);
     if (n > 0) notifyListeners();
     return n;
   }
@@ -495,6 +500,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
                       enhance: settings.enhanceOcr,
                       tuning: settings.ocrTuning,
                       learned: settings.digitMatcher,
+                      net: settings.digitNet,
                       minValue: meter == null ? null : lastConfirmed(meter.id)?.value,
                       maxValue: maxPlausibleValue(meter),
                       cancel: cancel,
@@ -508,7 +514,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       final wasStopped = cancel != null && cancel.cancelled;
       final fixed = (useAgreed || wasStopped)
           ? (value: local.value, fix: null as String?)
-          : await _applyLearned(meter, local.value);
+          : await _applyLearned(meter, local.value, source: local.source);
       final switched = meter != null && meter.id != match.meterId;
 
       final r = Reading(
@@ -640,10 +646,12 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         enhance: settings.enhanceOcr,
         tuning: settings.ocrTuning,
         learned: settings.digitMatcher,
+        net: settings.digitNet,
         minValue: lastConfirmed(meter.id)?.value,
         maxValue: maxPlausibleValue(meter));
-    final fixed = await _applyLearned(meter, local.value);
-    final fast = local.source == 'tanult-gyors' && fixed.value != null;
+    final fixed = await _applyLearned(meter, local.value, source: local.source);
+    final fast = fixed.value != null &&
+        (local.source == 'tanult-gyors' || (local.source == 'halo' && (local.confidence ?? 0) >= 0.95));
     Future<double?>? control;
     if (fast) {
       // az ML Kit csak kontroll: háttérben fut, a kivágást ő törli, ha végzett
@@ -678,10 +686,11 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
                 enhance: settings.enhanceOcr && r.imageIsCrop,
                 tuning: settings.ocrTuning,
                 learned: settings.digitMatcher,
+                net: settings.digitNet,
                 cropped: r.imageIsCrop,
                 minValue: lastConfirmed(meter.id, before: r.takenAt, excludeId: r.id)?.value,
                 maxValue: maxPlausibleValue(meter, before: r.takenAt, excludeId: r.id));
-        final fixed = await _applyLearned(meter, local.value);
+        final fixed = await _applyLearned(meter, local.value, source: local.source);
         r.localValue = fixed.value;
         r.localRaw = local.raw;
         r.localFix = fixed.fix;

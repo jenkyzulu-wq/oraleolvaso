@@ -20,6 +20,10 @@ class DigitSample {
 class DigitStore {
   static final Map<int, List<DigitSample>> _cache = {};
 
+  /// A minta formátumának jele. A jel nélküli (a régi cellavágással készült) minták
+  /// félrevezetnék az illesztést, ezért betöltéskor törlődnek.
+  static const String _tag = '2:';
+
   static Future<List<DigitSample>> samples(int meterId) async {
     final c = _cache[meterId];
     if (c != null) return c;
@@ -27,7 +31,12 @@ class DigitStore {
     final out = <DigitSample>[];
     for (final r in rows) {
       try {
-        final data = base64Decode(r['data'] as String);
+        final text = r['data'] as String;
+        if (!text.startsWith(_tag)) {
+          await Db.instance.deleteDigitSample(r['id'] as int);
+          continue;
+        }
+        final data = base64Decode(text.substring(_tag.length));
         if (data.length == DigitMatcher.cw * DigitMatcher.ch) {
           out.add(DigitSample(r['id'] as int, (r['digit'] as num).toInt(), Uint8List.fromList(data)));
         }
@@ -66,7 +75,7 @@ class DigitStore {
     for (final i in idx) {
       final d = int.tryParse(labels[i]);
       if (d == null) continue;
-      await Db.instance.insertDigitSample(meterId, d, base64Encode(prints[i]));
+      await Db.instance.insertDigitSample(meterId, d, '$_tag${base64Encode(prints[i])}');
     }
     invalidate(meterId);
     await _trim(meterId);

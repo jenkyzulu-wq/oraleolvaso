@@ -105,6 +105,7 @@ class Settings {
   bool maxJumpOn; // felső korlát az olvasatra (ésszerű növekedés)
   double maxJumpFactor; // a napi átlag hányszorosa lehet legfeljebb a növekedés
   double maxJumpFixed; // fix legnagyobb növekedés (0 = automatikus)
+  bool digitNet; // betanított neurális háló a számjegyekhez
   bool digitMatcher; // tanult számjegy-sablonok (sablonillesztés) az ML Kit mellett
   int p1IntervalSec; // a P1 pillanatnyi értékek frissítési ideje
   int liveIntervalMs; // szünet két élő mintavétel között
@@ -151,6 +152,7 @@ class Settings {
     this.liveIntervalMs = 300,
     this.p1IntervalSec = 5,
     this.learnDigits = true,
+    this.digitNet = true,
     this.digitMatcher = true,
     this.maxJumpOn = true,
     this.maxJumpFactor = 4,
@@ -221,6 +223,7 @@ class Settings {
         'liveIntervalMs': liveIntervalMs,
         'p1IntervalSec': p1IntervalSec,
         'learnDigits': learnDigits,
+        'digitNet': digitNet,
         'digitMatcher': digitMatcher,
         'maxJumpOn': maxJumpOn,
         'maxJumpFactor': maxJumpFactor,
@@ -279,6 +282,7 @@ class Settings {
             : 'ultraHigh',
         storeMaxSide: ((j['storeMaxSide'] as num?)?.toInt() ?? 1200).clamp(400, 3000).toInt(),
         learnDigits: (j['learnDigits'] as bool?) ?? true,
+        digitNet: (j['digitNet'] as bool?) ?? true,
         digitMatcher: (j['digitMatcher'] as bool?) ?? true,
         maxJumpOn: (j['maxJumpOn'] as bool?) ?? true,
         maxJumpFactor: ((j['maxJumpFactor'] as num?) ?? 4).toDouble(),

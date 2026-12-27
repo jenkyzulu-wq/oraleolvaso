@@ -186,7 +186,7 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
     try {
       final trace = <Map<String, dynamic>>[];
       final sw = Stopwatch()..start();
-      final r = await LocalOcr.read(path, m, enhance: true, tuning: _t, trace: trace);
+      final r = await LocalOcr.read(path, m, enhance: true, tuning: _t, trace: trace, net: false);
       final target = _targetValue;
       final match = target != null && r.value != null && (r.value! - target).abs() < 0.5 / _pow10(m.decDigits);
       if (!mounted) return;
