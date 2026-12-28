@@ -70,7 +70,7 @@ Ha a pub verziók ütköznek, futtasd: `flutter pub upgrade --major-versions`.
 - **Gyári szám**: a teljes kép OCR szövegéből az app javaslatot tesz a gyári számra (leolvasás képernyő és az
   óra adatlapja: dokumentum-szkenner ikon). Ha az órának meg van adva a gyári száma, a leolvasáskor ez alapján is
   azonosítja (1-2 felismerési hibát elnéz). Az azonosítás sorrendje: vonalkód → gyári szám → képi hasonlóság.
-- **Megjelenés**: Beállítások → Megjelenés: rendszer/világos/sötét mód, 8 színvilág, valódi fekete (AMOLED) sötét mód.
+- **Megjelenés**: Beállítások → Megjelenés: rendszer/világos/sötét mód, téma (legördülő lista), valódi fekete (AMOLED) sötét mód, effektek.
 - **Egyedi vezérlők**: mechanikus számláló stílusú kijelző (fekete egész, piros tizedes számjegyek) és ugyanilyen
   szerkeszthető „dobok”: a számjegyek fel-le húzással vagy a nyilakkal léptethetők.
 
@@ -262,7 +262,7 @@ Beállítások > Beolvasás: **Kamera felbontása** (alapból 4K; a korábbi 108
 A számsor kivágása az eredeti felbontású képből történik (az OCR-nek legfeljebb 2400 képpont széles kivágás megy), az adatbázisba viszont
 csak a lekicsinyített számsor-kép kerül (alapból 1200 képpont). Az AI és az utólagos felismerés a mentett képet használja.
 
-- **Kezelőelemek kinézete**: a Beállításokban a színvilág mellett a kártyák, gombok és beviteli mezők stílusa is választható (Modern, Egyszerű, Domború, Süllyesztett, Csillogó, Retro, Steampunk).
+- **Kezelőelemek kinézete**: a kártyák, gombok és beviteli mezők formáját a választott téma adja (lásd Témák).
 
 - **Élő leolvasás**: a beolvasás addig folytatódik, amíg elég azonos olvasat nincs; az utolsó számjegy ingadozását eltűri.
 - **Kép- és OCR-hangolás**: Beállítások > Felismerés > Kép- és OCR-hangolás (mintakép, kézi és automatikus beállítás).
@@ -277,7 +277,7 @@ Az automatikus keresés legalább 10 különböző 100%-os beállításig folyta
 - Az **Elfogadom** gomb a látott értéket azonnal jóváhagyja, nem kell megvárni a beállított számú egyező olvasatot.
 - Ha csak lefényképezed (zárgomb), az érték akkor is egyetlen képből, több módszerrel áll elő: beállított hangolás + tanult sablonok, szükség esetén alap többváltozatos mód és szétvágás nélküli olvasás, végül a leggyakoribb érték.
 - **Ésszerű növekedés korlátja**: az olvasat nem lehet kisebb az utolsó elfogadott értéknél, és nem lehet nagyobb az utolsó érték + megengedett növekedésnél. Automatikus módban ez az utolsó (max. 10) jóváhagyott leolvasás napi átlagának többszöröse az eltelt napokra (Beállítások: 2–10x, alapérték 4x, legalább 1 egység); fix növekedés is megadható. Két jóváhagyott leolvasás kell az átlaghoz, addig nincs felső korlát.
-- **Mérőóra téma (alapértelmezett)**: a nyitóképernyő színeiből (krém, barack, rózsaszín, a számlap piros dobjai, espresszóbarna, a vízóra kékje) kézzel megírt színséma világos és sötét módban, az **Agyag (mérőóra)** kezelőelem-stílussal (puha, lekerekített, meleg árnyékú elemek). A Beállítások > Megjelenés alatt a többi színvilág és stílus továbbra is választható.
+- **Mérőóra téma (alapértelmezett)**: a nyitóképernyő színeiből (krém, barack, rózsaszín, a számlap piros dobjai, espresszóbarna, a vízóra kékje) kézzel megírt színséma világos és sötét módban, az **Agyag (mérőóra)** kezelőelem-stílussal (puha, lekerekített, meleg árnyékú elemek). A Beállítások > Megjelenés alatt egy legördülő listából más téma is választható (lásd lent).
 - **Gyors olvasás az utolsó számjegyekből**: az ésszerű tartományból (utolsó elfogadott érték .. legnagyobb növekedés) következik, hogy a magas helyiértékek nem változnak. Ilyenkor csak az utolsó néhány (pl. 4) számjegy celláját illeszti a tanult mintákhoz, több szálon, és az ML Kit el sem indul, ha ezek biztosak. Egyébként az ML Kit olvas, de az eredményét ugyanez a tartományra szűkített dekódolás javítja (hibás magas számjegy, elveszett vezető nulla). Ehhez bekapcsolt ésszerű-növekedés korlát és legalább két jóváhagyott leolvasás kell.
 - A kamera képernyő számlapja az olvasás előtt is látszik, a feltételezett kezdőszámjegyekkel (fix előtag + `–` a változó számjegyek helyén, tartomány nélkül az utolsó érték halvány tippje), olvasáskor a felismert értékre vált.
 - **Responzív élő olvasás**: a feldolgozás átfed a következő felvétellel; a tanult sablonok biztos olvasata azonnal megjelenik a számlapon, az ML Kit háttérben ellenőriz (a számlap alatt: „egyezik” / „más értéket lát”), és az Elfogadom azonnal használható. A tanult motor biztos olvasata eggyel kevesebb egyező képkockát kér.
@@ -286,7 +286,7 @@ Az automatikus keresés legalább 10 különböző 100%-os beállításig folyta
 
 - **Fénykép utáni olvasás:** minden módszer lefut és szavaz a legpontosabb értékért; a folyamatjelző ablakban látszik az aktuális módszer és az eddigi érték, a „Leállítás, kézi megadás” gombbal bármikor leállítható, és az értéket kézzel adhatod meg vagy pontosíthatod.
 
-- **Látványos effektek:** pörgő számdobok, élő háttér, 3D-s kártyák, konfetti mentéskor, animált átmenetek és diagramok. A Beállítások > Megjelenés alatt kikapcsolható (akkukímélés).
+- **Látványos effektek:** pörgő számdobok, élő háttér, 3D-s kártyák, mentéskor felugró növekmény, animált átmenetek és diagramok. A Beállítások > Megjelenés alatt kikapcsolható (akkukímélés).
 
 ## Neurális háló a számdobokhoz
 
@@ -296,3 +296,33 @@ Az automatikus keresés legalább 10 különböző 100%-os beállításig folyta
 - Csak gördülő számjegyes órára és kivágott számsorra fut; LCD-nél a szegmens-olvasó dolgozik.
 - Kikapcsolás: Beállítások > Beolvasás > Neurális háló (gördülő számjegyek).
 - Újratanítás saját gépen (nem kötelező): `tools/digitnet/README.md`.
+
+## Kezdőlap
+
+Minden órakártyán a számláló alatt látszik:
+
+- az utolsó mérés növekménye az előző naphoz képest (pl. **+5 kWh**). Ha az előző nap nem volt mérés, a korábbi mérés óta eltelt napok száma áll mellette; ha minden mérés ugyanazon a napon történt, az előző méréshez képest számol;
+- a napi átlagfogyasztás a statisztikák beállított időszakára (alapból 30 nap), vagy ha még nincs ennyi adat, a meglévő napokra.
+
+Egyetlen jóváhagyott mérésnél még nincs mihez hasonlítani, ezért ezek a sorok nem jelennek meg.
+
+A kártya jobb alsó sarkában süllyesztett **zöld LED** van: ha az utolsó mérés nagyobb az előző napinál (volt fogyasztás), másodpercenként felvillan, különben nagyon sötét zöld marad. Kikapcsolt effekteknél villogás helyett folyamatosan ég.
+
+Az LCD kijelzős órák számjegyei is végigpörögnek megjelenéskor, változáskor pedig átszámolnak az új értékre.
+
+## Témák
+
+A Beállítások > Megjelenés > **Téma** legördülő listában választhatók; mindegyiknek van világos és sötét változata. A téma a színeket, a kártyák és gombok formáját és a betűtípust együtt állítja.
+
+| Téma | Jelleg |
+| --- | --- |
+| Mérőóra | alapértelmezett: meleg krém és piros, puha „agyag” elemek |
+| Neon éjszaka | sötétkék-fekete, neonkék és magenta, izzó keretek |
+| Aurora üveg | színátmenetes háttér, áttetsző „tejüveg” kártyák |
+| Minimál | fekete-fehér, hajszálvonalak, árnyék nélkül |
+| Neobrutalista | vastag keret, kemény eltolt árnyék, élénk színek |
+| Erdő | zöld és föld színek, nagyon lekerekített, lapos kártyák |
+| Óceán | hűvös kék, visszafogott keretes kártyák |
+| Steampunk | sárgaréz, pergamen, szegecsek |
+
+A valódi fekete (AMOLED) kapcsoló minden téma sötét változatára hat.

@@ -197,7 +197,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          _group(Icons.palette_outlined, 'Megjelenés', 'Téma, színek, kezelőelemek kinézete', [
+          _group(Icons.palette_outlined, 'Megjelenés', 'Téma, világos/sötét mód, effektek', [
           SegmentedButton<String>(
             segments: const [
               ButtonSegment(
@@ -213,24 +213,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
             },
           ),
           const SizedBox(height: 16),
-          Text('Színvilág', style: Theme.of(context).textTheme.bodyMedium),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 14,
-            runSpacing: 14,
-            children: [
-              for (var i = 0; i < kPalettes.length; i++)
-                PaletteSwatch(
-                  color: kPalettes[i].color,
-                  name: kPalettes[i].name,
-                  selected: s.paletteIndex == i,
-                  onTap: () {
-                    s.paletteIndex = i;
-                    app.saveSettings();
-                  },
-                ),
+          DropdownButtonFormField<String>(
+            value: themeById(s.themeId).id,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Téma'),
+            items: [
+              for (final t in kThemes)
+                DropdownMenuItem(value: t.id, child: _ThemeItem(t)),
             ],
+            onChanged: (v) {
+              if (v == null) return;
+              s.themeId = v;
+              app.saveSettings();
+            },
           ),
+          const SizedBox(height: 8),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Valódi fekete (AMOLED) sötét módban'),
@@ -243,34 +240,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Látványos effektek és animációk'),
-            subtitle: const Text('Pörgő számdobok, élő háttér, konfetti, átmenetek. Kikapcsolva kíméli az akkut.'),
+            subtitle: const Text('Pörgő számdobok, élő háttér, átmenetek. Kikapcsolva kíméli az akkut.'),
             value: s.effects,
             onChanged: (v) {
               s.effects = v;
               app.saveSettings();
             },
           ),
-          const SizedBox(height: 8),
-          Text('Kezelőelemek kinézete', style: Theme.of(context).textTheme.bodyMedium),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final cs in ControlStyle.values)
-                ChoiceChip(
-                  avatar: Icon(cs.icon, size: 18),
-                  label: Text(cs.label),
-                  selected: s.controlStyle == cs.name,
-                  onSelected: (_) {
-                    s.controlStyle = cs.name;
-                    app.saveSettings();
-                  },
-                ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          const _StylePreview(),
           ], initiallyExpanded: true),
           _group(Icons.photo_camera_outlined, 'Kamera és mentett kép', 'Felbontás, mentett kép mérete', [
           DropdownButtonFormField<String>(
@@ -765,32 +741,45 @@ class _SettingsScreenState extends State<SettingsScreen> {
 }
 
 
-/// Élő előnézet a kiválasztott kezelőelem-stílusról.
-class _StylePreview extends StatelessWidget {
-  const _StylePreview();
+/// A témaválasztó egy sora: háttér-, fő- és kísérőszín mintája, mellette a név.
+class _ThemeItem extends StatelessWidget {
+  final AppTheme theme;
+  const _ThemeItem(this.theme);
 
   @override
   Widget build(BuildContext context) {
-    return StyledCard(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Előnézet', style: Theme.of(context).textTheme.titleSmall),
-            const SizedBox(height: 10),
-            const TextField(decoration: InputDecoration(labelText: 'Mérőállás')),
-            const SizedBox(height: 12),
-            Row(children: [
-              FilledButton(onPressed: () {}, child: const Text('Mentés')),
-              const SizedBox(width: 10),
-              OutlinedButton(onPressed: () {}, child: const Text('Mégse')),
-              const Spacer(),
-              Switch(value: true, onChanged: (_) {}),
-            ]),
-          ],
+    final scheme = Theme.of(context).colorScheme;
+    final tones = scheme.brightness == Brightness.dark ? theme.dark : theme.light;
+    return Row(
+      children: [
+        ExcludeSemantics(
+          child: Container(
+            width: 44,
+            height: 22,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: tones.bg,
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: scheme.outline),
+              gradient: tones.backdrop == null ? null : LinearGradient(colors: tones.backdrop!),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (final c in [tones.primary, tones.accent])
+                  Container(
+                    width: 12,
+                    height: 12,
+                    margin: const EdgeInsets.symmetric(horizontal: 2),
+                    decoration: BoxDecoration(color: c, shape: BoxShape.circle),
+                  ),
+              ],
+            ),
+          ),
         ),
-      ),
+        const SizedBox(width: 12),
+        Flexible(child: Text(theme.name, overflow: TextOverflow.ellipsis)),
+      ],
     );
   }
 }

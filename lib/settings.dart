@@ -123,10 +123,9 @@ class Settings {
   // Megjelenés
   String themeMode; // system | light | dark
   int themeVer; // téma-migráció: 1 = a Mérőóra színvilág és az Agyag stílus az alap
-  int paletteIndex;
+  String themeId; // a theme.dart kThemes egyik azonosítója
   bool amoled;
   bool effects; // látványos effektek és animációk
-  String controlStyle; // modern | simple | raised | inset | glossy | retro | steampunk | clay
 
   // A kameranézet keretének utolsó helyzete (a nézet méretéhez viszonyított törtek)
   double frameCx;
@@ -176,9 +175,8 @@ class Settings {
     this.feedbackBeep = true,
     this.themeMode = 'system',
     this.themeVer = 1,
-    this.paletteIndex = 8, // Mérőóra (a nyitóképernyő színei)
+    this.themeId = 'meter',
     this.amoled = false,
-    this.controlStyle = 'clay',
     this.effects = true,
     this.frameCx = 0.5,
     this.frameCy = 0.5,
@@ -247,14 +245,26 @@ class Settings {
         'feedbackBeep': feedbackBeep,
         'themeMode': themeMode,
         'themeVer': themeVer,
-        'paletteIndex': paletteIndex,
+        'themeId': themeId,
         'amoled': amoled,
-        'controlStyle': controlStyle,
         'effects': effects,
         'frameCx': frameCx,
         'frameCy': frameCy,
         'frameW': frameW,
       };
+
+  /// A korábbi, külön választható színvilág és stílus megfeleltetése az új témáknak.
+  static String _oldTheme(Map<String, dynamic> j) {
+    if (((j['themeVer'] as int?) ?? 0) < 1) return 'meter';
+    if (j['controlStyle'] == 'steampunk') return 'steampunk';
+    if (j['controlStyle'] == 'retro') return 'brutal';
+    return switch (j['paletteIndex']) {
+      0 || 7 => 'forest',
+      1 || 2 => 'ocean',
+      3 || 4 => 'aurora',
+      _ => 'meter',
+    };
+  }
 
   factory Settings.fromJson(Map<String, dynamic> j) => Settings(
         profiles: ((j['profiles'] as List?) ?? [])
@@ -306,9 +316,8 @@ class Settings {
         liveAgree: ((j['liveAgree'] as num?)?.toInt() ?? 3).clamp(2, 6).toInt(),
         themeMode: (j['themeMode'] as String?) ?? 'system',
         themeVer: 1,
-        paletteIndex: ((j['themeVer'] as int?) ?? 0) < 1 ? 8 : ((j['paletteIndex'] as int?) ?? 8),
+        themeId: (j['themeId'] as String?) ?? _oldTheme(j),
         amoled: (j['amoled'] as bool?) ?? false,
-        controlStyle: ((j['themeVer'] as int?) ?? 0) < 1 ? 'clay' : ((j['controlStyle'] as String?) ?? 'clay'),
         effects: (j['effects'] as bool?) ?? true,
         frameCx: (j['frameCx'] as num?)?.toDouble() ?? 0.5,
         frameCy: (j['frameCy'] as num?)?.toDouble() ?? 0.5,

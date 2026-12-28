@@ -1,5 +1,5 @@
-- Új: beépített neurális háló a gördülő számdobok olvasásához (kb. 0,4 MB, teljesen offline, a tanult sablonok és az ML Kit előtt fut). A félig átfordult dobokat is tanulta. Kikapcsolható: Beállítások > Beolvasás > Neurális háló.
-- A háló az ésszerű tartományon belül dekódol (utolsó elfogadott érték .. legnagyobb megengedett), így a magas helyiértékekre nem kerülhet lehetetlen számjegy; bizonytalan olvasatnál a korábbi módszerek (sablonok, ML Kit) lépnek be.
-- A háló az óra jóváhagyott mintáiból a telefonon továbbtanul (5 mintától). Tanulás előtt ellenőrzi, hogy a kivágott számjegyek illenek-e a jóváhagyott értékhez, hogy elcsúszott kivágásból ne tanuljon.
-- Javítás: a tanult sablonok cellakivágása világos hátterű fotón rossz helyre vágott (a számjegyek aprók és elcsúszottak voltak). Az app most egyenként megkeresi a számjegyeket, és a piros tizedes-keretet is kezeli.
-- A korábban tárolt (rosszul kivágott) számjegyminták automatikusan törlődnek; a Tanult számjegyek képernyőn a „Tanítás a korábbi leolvasásokból” gombbal újra betaníthatók.
+- Új témák: Neon éjszaka, Aurora üveg, Minimál, Neobrutalista, Erdő, Óceán (a Mérőóra és a Steampunk megmaradt), mind világos és sötét változattal.
+- Változás: a téma egyetlen legördülő listából választható; a külön színkörök, kezelőelem-stílus gombok és az előnézeti kártya megszűntek. A korábbi választás a legközelebbi témára áll át.
+- Új: a kezdőlapon minden óra alatt látszik, mennyivel nőtt az utolsó mérés az előző naphoz képest (pl. +5 kWh), és a napi átlagfogyasztás.
+- Új: süllyesztett zöld LED az órakártyák jobb alsó sarkában; másodpercenként felvillan, ha az utolsó mérésnél volt fogyasztás, egyébként sötét marad.
+- Új: az LCD kijelző számjegyei is pörögnek megjelenéskor és változáskor.

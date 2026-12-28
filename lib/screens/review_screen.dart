@@ -70,7 +70,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
     if (ok == true && double.tryParse(text) != null) _setText(text);
   }
 
-  /// Dupla koppintás ellen: mentés közben (a konfetti alatt is) nem indul újabb mentés.
+  /// Dupla koppintás ellen: mentés közben (a felugró érték alatt is) nem indul újabb mentés.
   Future<void> _save(AppState app, Reading r) async {
     if (_saving) return;
     _saving = true;
@@ -111,10 +111,17 @@ class _ReviewScreenState extends State<ReviewScreen> {
       if (ok != true) return;
     }
     await app.confirm(r, v);
-    if (mounted) celebrate(context);
-    // a konfetti látszódjon, mielőtt az összefoglaló ablak megnyílik
-    if (mounted && FxScope.on(context) && app.settings.showSummary) {
-      await Future<void>.delayed(const Duration(milliseconds: 750));
+    final meter = app.meterById(r.meterId);
+    var popped = false;
+    if (mounted && meter != null && prev != null) {
+      // a növekedés az előző jóváhagyott leolvasáshoz képest (első leolvasásnál nincs ilyen)
+      final diff = v - prev.value!;
+      final sign = diff < 0 ? '−' : '+';
+      popped = popValue(context, '$sign${meter.format(diff.abs())} ${meter.unit}', negative: diff < 0);
+    }
+    // a felugró érték látszódjon, mielőtt az összefoglaló ablak megnyílik
+    if (popped && app.settings.showSummary) {
+      await Future<void>.delayed(const Duration(milliseconds: 900));
     }
     if (mounted && app.settings.showSummary) await showReadingSummary(context, app, r);
     if (mounted) Navigator.pop(context);

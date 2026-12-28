@@ -68,6 +68,24 @@ class MeterStats {
 
   double? get total => hasData ? last!.value! - first!.value! : null;
 
+  /// Az utolsó mérés növekménye az utolsó, korábbi napon rögzített méréshez képest, és hogy az
+  /// hány naptári nappal korábbi. Ha minden korábbi mérés ugyanarra a napra esik, az előzőhöz
+  /// képest számol (days = 0).
+  ({double delta, int days})? get sinceEarlierDay {
+    if (!hasData) return null;
+    // UTC dátumok: a nyári időszámítás váltása ne csúsztassa el a napok számát
+    DateTime day(DateTime t) => DateTime.utc(t.year, t.month, t.day);
+    final lastDay = day(last!.takenAt);
+    var base = pts[pts.length - 2];
+    for (var i = pts.length - 2; i >= 0; i--) {
+      if (day(pts[i].takenAt).isBefore(lastDay)) {
+        base = pts[i];
+        break;
+      }
+    }
+    return (delta: last!.value! - base.value!, days: lastDay.difference(day(base.takenAt)).inDays);
+  }
+
   double? get spanDays =>
       hasData ? last!.takenAt.difference(first!.takenAt).inSeconds / 86400.0 : null;
 

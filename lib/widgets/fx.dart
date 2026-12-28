@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../control_style.dart';
+
 /// Látványos effektek és animációk, külső csomag nélkül.
 ///
 /// Mind kikapcsolható a Beállítások > Megjelenés alatt, és a rendszer „animációk
@@ -300,10 +302,16 @@ class _AmbientBackgroundState extends State<AmbientBackground> with SingleTicker
   late final AnimationController _c =
       AnimationController(vsync: this, duration: const Duration(seconds: 36));
 
+  /// A letisztult és a kemény vonalas témák háttere sima marad.
+  bool _enabled(BuildContext context) {
+    final style = controlStyleOf(context);
+    return FxScope.on(context) && style != ControlStyle.minimal && style != ControlStyle.brutal;
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!FxScope.on(context)) {
+    if (!_enabled(context)) {
       _c.stop();
     } else if (!_c.isAnimating) {
       _c.repeat();
@@ -319,7 +327,7 @@ class _AmbientBackgroundState extends State<AmbientBackground> with SingleTicker
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final on = FxScope.on(context);
+    final on = _enabled(context);
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -495,22 +503,25 @@ class _SpinnerPainter extends CustomPainter {
 }
 
 // ---------------------------------------------------------------------------
-// Ünneplés
+// Mentés visszajelzése
 // ---------------------------------------------------------------------------
 
-/// Sikeres mentéskor konfetti, lökéshullám és nagy pipa a képernyő fölött.
-/// Nem fogja el az érintéseket, magától eltűnik.
-void celebrate(BuildContext context) {
-  if (!FxScope.on(context)) return;
+/// Sikeres mentéskor egy pillanatra a [text] (a növekedés mértéke) ugrik fel a képernyő
+/// közepén, mint a „szív” a közösségi alkalmazásokban. Nem fogja el az érintéseket, magától
+/// eltűnik. Kikapcsolt effekteknél nem jelenik meg; a visszatérési érték ezt jelzi.
+bool popValue(BuildContext context, String text, {bool negative = false}) {
+  if (!FxScope.on(context)) return false;
   final overlay = Overlay.maybeOf(context, rootOverlay: true);
-  if (overlay == null) return;
-  final primary = Theme.of(context).colorScheme.primary;
+  if (overlay == null) return false;
+  final scheme = Theme.of(context).colorScheme;
   late final OverlayEntry entry;
   entry = OverlayEntry(
     builder: (_) => Positioned.fill(
       child: IgnorePointer(
-        child: _Celebration(
-          color: primary,
+        child: _ValuePop(
+          text: text,
+          color: negative ? scheme.error : scheme.primary,
+          textColor: negative ? scheme.onError : scheme.onPrimary,
           onDone: () {
             entry.remove();
             entry.dispose();
@@ -520,51 +531,35 @@ void celebrate(BuildContext context) {
     ),
   );
   overlay.insert(entry);
+  return true;
 }
 
-class _Celebration extends StatefulWidget {
-  final Color color;
+class _ValuePop extends StatefulWidget {
+  final String text;
+  final Color color, textColor;
   final VoidCallback onDone;
-  const _Celebration({required this.color, required this.onDone});
+  const _ValuePop({required this.text, required this.color, required this.textColor, required this.onDone});
 
   @override
-  State<_Celebration> createState() => _CelebrationState();
+  State<_ValuePop> createState() => _ValuePopState();
 }
 
-class _Particle {
-  final double angle, speed, spin, size;
-  final Color color;
-  final bool round;
-  const _Particle(this.angle, this.speed, this.spin, this.size, this.color, this.round);
-}
+class _ValuePopState extends State<_ValuePop> with SingleTickerProviderStateMixin {
+  late final AnimationController _c =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 1200));
 
-class _CelebrationState extends State<_Celebration> with SingleTickerProviderStateMixin {
-  late final AnimationController _c;
-  late final List<_Particle> _parts;
+  /// Beugrás túllendüléssel, majd egy kis „dobbanás”, mint a szívnél.
+  late final Animation<double> _scale = TweenSequence<double>([
+    TweenSequenceItem(tween: Tween(begin: 0.2, end: 1.18).chain(CurveTween(curve: Curves.easeOutCubic)), weight: 20),
+    TweenSequenceItem(tween: Tween(begin: 1.18, end: 0.95).chain(CurveTween(curve: Curves.easeInOut)), weight: 12),
+    TweenSequenceItem(tween: Tween(begin: 0.95, end: 1.04).chain(CurveTween(curve: Curves.easeInOut)), weight: 10),
+    TweenSequenceItem(tween: Tween(begin: 1.04, end: 1.0).chain(CurveTween(curve: Curves.easeInOut)), weight: 8),
+    TweenSequenceItem(tween: ConstantTween(1.0), weight: 50),
+  ]).animate(_c);
 
   @override
   void initState() {
     super.initState();
-    final rnd = math.Random();
-    final colors = [
-      widget.color,
-      const Color(0xFFF2A28C),
-      const Color(0xFFF6D28B),
-      const Color(0xFF2F5D9E),
-      const Color(0xFF4CAF7D),
-    ];
-    _parts = [
-      for (var i = 0; i < 130; i++)
-        _Particle(
-          rnd.nextDouble() * 2 * math.pi,
-          0.25 + rnd.nextDouble() * 0.85,
-          (rnd.nextDouble() - 0.5) * 22,
-          5 + rnd.nextDouble() * 8,
-          colors[rnd.nextInt(colors.length)],
-          rnd.nextInt(4) == 0,
-        ),
-    ];
-    _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1900));
     _c.forward().whenComplete(() {
       if (mounted) widget.onDone();
     });
@@ -577,87 +572,50 @@ class _CelebrationState extends State<_Celebration> with SingleTickerProviderSta
   }
 
   @override
-  Widget build(BuildContext context) =>
-      CustomPaint(painter: _CelebrationPainter(_c, _parts, widget.color));
-}
-
-class _CelebrationPainter extends CustomPainter {
-  final Animation<double> anim;
-  final List<_Particle> parts;
-  final Color color;
-  _CelebrationPainter(this.anim, this.parts, this.color) : super(repaint: anim);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final t = anim.value;
-    final fade = t < 0.7 ? 1.0 : ((1 - t) / 0.3).clamp(0.0, 1.0).toDouble();
-    final c = Offset(size.width / 2, size.height * 0.4);
-    final reach = size.longestSide * 0.55;
-
-    // lökéshullámok
-    for (final delay in const [0.0, 0.15]) {
-      final w = ((t - delay) / 0.55).clamp(0.0, 1.0).toDouble();
-      if (w <= 0 || w >= 1) continue;
-      canvas.drawCircle(
-        c,
-        reach * Curves.easeOutCubic.transform(w),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 14 * (1 - w)
-          ..color = color.withValues(alpha: 0.5 * (1 - w)),
-      );
-    }
-
-    // konfetti: gyors kirobbanás, fékeződés, majd hullás
-    final out = Curves.easeOutQuart.transform((t / 0.8).clamp(0.0, 1.0).toDouble());
-    for (final p in parts) {
-      final pos = c +
-          Offset(math.cos(p.angle), math.sin(p.angle)) * (reach * p.speed * out) +
-          Offset(0, size.height * 0.42 * t * t);
-      final paint = Paint()..color = p.color.withValues(alpha: fade);
-      canvas.save();
-      canvas.translate(pos.dx, pos.dy);
-      canvas.rotate(p.spin * t);
-      if (p.round) {
-        canvas.drawCircle(Offset.zero, p.size * 0.45, paint);
-      } else {
-        // a lapka a forgás közben „elfordul”
-        final flip = math.cos(p.spin * t * 1.7).abs();
-        canvas.drawRect(
-            Rect.fromCenter(center: Offset.zero, width: p.size, height: p.size * 0.6 * flip + 1), paint);
-      }
-      canvas.restore();
-    }
-
-    // pipa
-    final pop = Curves.elasticOut.transform((t / 0.55).clamp(0.0, 1.0).toDouble());
-    final rad = 52.0 * pop;
-    canvas.drawCircle(
-      c,
-      rad * 1.15,
-      Paint()
-        ..color = Colors.black.withValues(alpha: 0.25 * fade)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 16),
+  Widget build(BuildContext context) {
+    return Material(
+      type: MaterialType.transparency,
+      child: Center(
+        child: AnimatedBuilder(
+          animation: _c,
+          builder: (_, child) {
+            // az utolsó negyedben felfelé úszva elhalványul
+            final out = ((_c.value - 0.72) / 0.28).clamp(0.0, 1.0).toDouble();
+            return Opacity(
+              opacity: 1 - out,
+              child: Transform.translate(
+                offset: Offset(0, -40 * out),
+                child: Transform.scale(scale: _scale.value, child: child),
+              ),
+            );
+          },
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: widget.color,
+                borderRadius: BorderRadius.circular(40),
+                boxShadow: const [BoxShadow(color: Color(0x55000000), blurRadius: 24, offset: Offset(0, 8))],
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 14),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    widget.text,
+                    style: TextStyle(
+                      color: widget.textColor,
+                      fontSize: 36,
+                      fontWeight: FontWeight.w900,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
-    canvas.drawCircle(c, rad, Paint()..color = color.withValues(alpha: fade));
-    final check = Path()
-      ..moveTo(c.dx - rad * 0.45, c.dy + rad * 0.02)
-      ..lineTo(c.dx - rad * 0.12, c.dy + rad * 0.34)
-      ..lineTo(c.dx + rad * 0.46, c.dy - rad * 0.30);
-    final draw = ((t - 0.1) / 0.3).clamp(0.0, 1.0).toDouble();
-    for (final m in check.computeMetrics()) {
-      canvas.drawPath(
-        m.extractPath(0, m.length * draw),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = rad * 0.17
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round
-          ..color = Colors.white.withValues(alpha: fade),
-      );
-    }
   }
-
-  @override
-  bool shouldRepaint(_CelebrationPainter old) => false;
 }

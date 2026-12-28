@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'fx.dart';
+
 /// Hétszegmenses LCD kijelző a mérőállás megjelenítésére (villanyóra, digitális vízóra).
 /// Szegmensek: a=fent, b=jobb felső, c=jobb alsó, d=lent, e=bal alsó, f=bal felső, g=közép.
 class LcdView extends StatelessWidget {
@@ -54,10 +56,12 @@ class LcdView extends StatelessWidget {
     final off = on.withValues(alpha: 0.07);
     final w = size * 0.58;
 
+    // a dob sorszáma balról: a jobbrább állók tovább pörögnek
+    var order = 0;
     Widget digit(String ch) => SizedBox(
           width: w,
           height: size,
-          child: CustomPaint(painter: _SegPainter(_map[ch] ?? 'g', on, off)),
+          child: _LcdDigit(ch: ch, order: order++, on: on, off: off),
         );
 
     final digitsRow = Row(
@@ -93,6 +97,78 @@ class LcdView extends StatelessWidget {
           child: digitsRow,
         ),
       ),
+    );
+  }
+}
+
+/// Egy hétszegmenses számjegy, amely megjelenéskor végigpörög a számokon, változáskor pedig
+/// átszámol az új értékre.
+class _LcdDigit extends StatefulWidget {
+  final String ch;
+  final int order;
+  final Color on, off;
+  const _LcdDigit({required this.ch, required this.order, required this.on, required this.off});
+
+  @override
+  State<_LcdDigit> createState() => _LcdDigitState();
+}
+
+class _LcdDigitState extends State<_LcdDigit> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, value: 1);
+  double _from = 0, _to = 0;
+  bool _started = false;
+
+  double get _pos => _from + (_to - _from) * Curves.easeOutCubic.transform(_c.value);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
+    final d = int.tryParse(widget.ch);
+    if (d == null) return;
+    _from = _to = d.toDouble();
+    if (FxScope.on(context)) {
+      _from = _to - (10 + widget.order * 3);
+      _c.duration = Duration(milliseconds: 700 + widget.order * 130);
+      _c.forward(from: 0);
+    }
+  }
+
+  @override
+  void didUpdateWidget(_LcdDigit old) {
+    super.didUpdateWidget(old);
+    if (old.ch == widget.ch) return;
+    final d = int.tryParse(widget.ch);
+    if (d == null) return;
+    if (int.tryParse(old.ch) == null || !FxScope.on(context)) {
+      _from = _to = d.toDouble();
+      _c.value = 1;
+      return;
+    }
+    // felfelé számol az új számjegyig, mint egy léptetett kijelző
+    final cur = _pos.roundToDouble();
+    _from = cur;
+    _to = cur + (d - cur) % 10;
+    _c.duration = const Duration(milliseconds: 360);
+    _c.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fixed = int.tryParse(widget.ch) == null;
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (_, __) {
+        final ch = fixed ? widget.ch : '${_pos.round() % 10}';
+        return CustomPaint(painter: _SegPainter(LcdView._map[ch] ?? 'g', widget.on, widget.off));
+      },
     );
   }
 }

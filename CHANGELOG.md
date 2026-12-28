@@ -1,5 +1,13 @@
 # Valtozasok
 
+## v0.7.12 (2026-12-28)
+
+- Új témák: Neon éjszaka, Aurora üveg, Minimál, Neobrutalista, Erdő, Óceán (a Mérőóra és a Steampunk megmaradt), mind világos és sötét változattal.
+- Változás: a téma egyetlen legördülő listából választható; a külön színkörök, kezelőelem-stílus gombok és az előnézeti kártya megszűntek. A korábbi választás a legközelebbi témára áll át.
+- Új: a kezdőlapon minden óra alatt látszik, mennyivel nőtt az utolsó mérés az előző naphoz képest (pl. +5 kWh), és a napi átlagfogyasztás.
+- Új: süllyesztett zöld LED az órakártyák jobb alsó sarkában; másodpercenként felvillan, ha az utolsó mérésnél volt fogyasztás, egyébként sötét marad.
+- Új: az LCD kijelző számjegyei is pörögnek megjelenéskor és változáskor.
+
 ## v0.7.11 (2026-12-27)
 
 - Új: beépített neurális háló a gördülő számdobok olvasásához (kb. 0,4 MB, teljesen offline, a tanult sablonok és az ML Kit előtt fut). A félig átfordult dobokat is tanulta. Kikapcsolható: Beállítások > Beolvasás > Neurális háló.

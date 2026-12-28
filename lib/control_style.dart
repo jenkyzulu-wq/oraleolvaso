@@ -1,58 +1,47 @@
 import 'package:flutter/material.dart';
 
-/// A kezelőelemek (kártya, gomb, mező, kapcsoló) választható kinézete.
+/// A kezelőelemek (kártya, gomb, mező) formavilága; a témák választják (theme.dart).
 enum ControlStyle {
-  modern('Modern', Icons.auto_awesome),
-  simple('Egyszerű', Icons.crop_square),
-  raised('Domború (3D)', Icons.layers),
-  inset('Süllyesztett', Icons.vertical_align_bottom),
-  glossy('Csillogó', Icons.flare),
-  retro('Retro', Icons.border_style),
-  steampunk('Steampunk', Icons.settings),
-  clay('Agyag (mérőóra)', Icons.bubble_chart);
-
-  final String label;
-  final IconData icon;
-  const ControlStyle(this.label, this.icon);
-
-  static ControlStyle parse(String? id) {
-    for (final v in values) {
-      if (v.name == id) return v;
-    }
-    return ControlStyle.modern;
-  }
+  clay,
+  modern,
+  soft,
+  glass,
+  neon,
+  minimal,
+  brutal,
+  steampunk;
 
   double get cardRadius => switch (this) {
-        ControlStyle.modern => 22,
-        ControlStyle.simple => 8,
-        ControlStyle.raised => 20,
-        ControlStyle.inset => 16,
-        ControlStyle.glossy => 24,
-        ControlStyle.retro => 2,
-        ControlStyle.steampunk => 10,
         ControlStyle.clay => 26,
+        ControlStyle.modern => 16,
+        ControlStyle.soft => 30,
+        ControlStyle.glass => 24,
+        ControlStyle.neon => 14,
+        ControlStyle.minimal => 2,
+        ControlStyle.brutal => 6,
+        ControlStyle.steampunk => 10,
       };
 
   double get buttonRadius => switch (this) {
-        ControlStyle.modern => 100,
-        ControlStyle.simple => 6,
-        ControlStyle.raised => 16,
-        ControlStyle.inset => 14,
-        ControlStyle.glossy => 100,
-        ControlStyle.retro => 2,
-        ControlStyle.steampunk => 8,
         ControlStyle.clay => 100,
+        ControlStyle.modern => 12,
+        ControlStyle.soft => 100,
+        ControlStyle.glass => 100,
+        ControlStyle.neon => 10,
+        ControlStyle.minimal => 2,
+        ControlStyle.brutal => 6,
+        ControlStyle.steampunk => 8,
       };
 
   double get fieldRadius => switch (this) {
-        ControlStyle.modern => 16,
-        ControlStyle.simple => 6,
-        ControlStyle.raised => 14,
-        ControlStyle.inset => 12,
-        ControlStyle.glossy => 18,
-        ControlStyle.retro => 2,
-        ControlStyle.steampunk => 8,
         ControlStyle.clay => 18,
+        ControlStyle.modern => 12,
+        ControlStyle.soft => 22,
+        ControlStyle.glass => 18,
+        ControlStyle.neon => 10,
+        ControlStyle.minimal => 2,
+        ControlStyle.brutal => 6,
+        ControlStyle.steampunk => 8,
       };
 }
 
@@ -85,66 +74,47 @@ BoxDecoration controlDecoration(ControlStyle style, ColorScheme scheme, Color ba
     {double? radius}) {
   final dark = scheme.brightness == Brightness.dark;
   final r = BorderRadius.circular(radius ?? style.cardRadius);
-  final light = dark ? Colors.white.withValues(alpha: 0.10) : Colors.white;
   final shade = dark ? Colors.black.withValues(alpha: 0.65) : const Color(0x33000000);
   switch (style) {
     case ControlStyle.modern:
       return BoxDecoration(
         color: base,
         borderRadius: r,
-        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.6)),
       );
-    case ControlStyle.simple:
+    case ControlStyle.soft:
+      // lapos, keret nélküli, nagyon puha árnyék
       return BoxDecoration(
         color: base,
         borderRadius: r,
-        border: Border.all(color: scheme.outline.withValues(alpha: 0.6)),
+        boxShadow: [BoxShadow(color: shade.withValues(alpha: 0.10), blurRadius: 24, offset: const Offset(0, 10))],
       );
-    case ControlStyle.raised:
+    case ControlStyle.glass:
+      // tejüveg: a lap színátmenete átsejlik
       return BoxDecoration(
         borderRadius: r,
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [_mix(base, Colors.white, dark ? 0.07 : 0.55), _mix(base, Colors.black, 0.06)],
-        ),
-        boxShadow: [
-          BoxShadow(color: shade, blurRadius: 10, offset: const Offset(4, 5)),
-          BoxShadow(color: light, blurRadius: 8, offset: const Offset(-3, -3)),
-        ],
-      );
-    case ControlStyle.inset:
-      return BoxDecoration(
-        borderRadius: r,
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [_mix(base, Colors.black, dark ? 0.35 : 0.10), _mix(base, Colors.black, 0.02)],
-          stops: const [0.0, 0.35],
-        ),
-        border: Border(
-          top: BorderSide(color: shade, width: 2),
-          left: BorderSide(color: shade.withValues(alpha: 0.5), width: 1.5),
-          bottom: BorderSide(color: light, width: 1.5),
-          right: BorderSide(color: light.withValues(alpha: 0.6), width: 1),
-        ),
-      );
-    case ControlStyle.glossy:
-      return BoxDecoration(
-        borderRadius: r,
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
           colors: [
-            _mix(base, Colors.white, dark ? 0.22 : 0.75),
-            _mix(base, Colors.white, dark ? 0.06 : 0.25),
-            base,
-            _mix(base, Colors.black, 0.08),
+            base.withValues(alpha: dark ? 0.70 : 0.80),
+            base.withValues(alpha: dark ? 0.40 : 0.45),
           ],
-          stops: const [0.0, 0.48, 0.5, 1.0],
         ),
-        border: Border.all(color: Colors.white.withValues(alpha: dark ? 0.25 : 0.8)),
-        boxShadow: [BoxShadow(color: shade.withValues(alpha: 0.25), blurRadius: 8, offset: const Offset(0, 4))],
+        border: Border.all(color: Colors.white.withValues(alpha: dark ? 0.18 : 0.8), width: 1.2),
+      );
+    case ControlStyle.neon:
+      return BoxDecoration(
+        color: base,
+        borderRadius: r,
+        border: Border.all(color: scheme.primary.withValues(alpha: 0.65), width: 1.2),
+        boxShadow: [BoxShadow(color: scheme.primary.withValues(alpha: dark ? 0.28 : 0.16), blurRadius: 18)],
+      );
+    case ControlStyle.minimal:
+      return BoxDecoration(
+        color: base,
+        borderRadius: r,
+        border: Border.all(color: scheme.outlineVariant),
       );
     case ControlStyle.steampunk:
       return BoxDecoration(
@@ -174,12 +144,12 @@ BoxDecoration controlDecoration(ControlStyle style, ColorScheme scheme, Color ba
               offset: const Offset(0, 8)),
         ],
       );
-    case ControlStyle.retro:
+    case ControlStyle.brutal:
       return BoxDecoration(
         color: base,
         borderRadius: r,
-        border: Border.all(color: scheme.onSurface, width: 2.5),
-        boxShadow: [BoxShadow(color: scheme.onSurface, offset: const Offset(4, 4))],
+        border: Border.all(color: scheme.outline, width: 2.5),
+        boxShadow: [BoxShadow(color: scheme.outline, offset: const Offset(5, 5))],
       );
   }
 }
@@ -205,8 +175,8 @@ class StyledCard extends StatelessWidget {
     final style = controlStyleOf(context);
     final deco = controlDecoration(style, scheme, color ?? scheme.surfaceContainerLow);
     final radius = style.cardRadius;
-    // Retro/domború árnyékhoz hely kell a margóban.
-    final defMargin = (style == ControlStyle.raised || style == ControlStyle.retro)
+    // A kemény árnyéknak hely kell a margóban.
+    final defMargin = style == ControlStyle.brutal
         ? const EdgeInsets.fromLTRB(2, 6, 8, 10)
         : style == ControlStyle.clay
             ? const EdgeInsets.fromLTRB(2, 5, 2, 12)
