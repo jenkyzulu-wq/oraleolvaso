@@ -123,6 +123,12 @@ try {
         Exec $Flutter @('clean')
     }
 
+    # regi, mar nem hasznalt forrasfajlok (a zip kicsomagolasa nem torli oket)
+    foreach ($old in @('lib\services\tesseract_service.dart')) {
+        $oldPath = Join-Path $ProjectDir $old
+        if (Test-Path $oldPath) { Remove-Item $oldPath -Force; Info "Regi fajl torolve: $old" }
+    }
+
     Step 'flutter pub get'
     Exec $Flutter @('pub', 'get')
 

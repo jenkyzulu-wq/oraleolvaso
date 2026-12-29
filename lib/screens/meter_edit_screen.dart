@@ -1,11 +1,14 @@
+import 'dart:async';
 import 'dart:io';
 
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../app_state.dart';
 import '../models.dart';
+import '../services/ha_service.dart';
 import '../services/local_ocr.dart';
 import '../services/meter_matcher.dart';
 import '../services/p1_service.dart';
@@ -49,6 +52,8 @@ class _MeterEditScreenState extends State<MeterEditScreen> {
   late String _type;
   late String _display;
   late final TextEditingController _register;
+  late final TextEditingController _haName;
+  bool _haOn = false;
   late final TextEditingController _p1Host;
   late final TextEditingController _p1Path;
   late final TextEditingController _p1Field;
@@ -69,6 +74,8 @@ class _MeterEditScreenState extends State<MeterEditScreen> {
     final m = widget.meter;
     _type = m?.type ?? 'gas';
     _display = m?.display ?? 'drum';
+    _haName = TextEditingController(text: m?.haName ?? '');
+    _haOn = (m?.haName ?? '').trim().isNotEmpty;
     _p1Host = TextEditingController(text: m?.p1Host ?? '');
     _p1Path = TextEditingController(text: m?.p1Path ?? '/api/v1/data');
     _p1Field = TextEditingController(text: m?.p1Field ?? Meter.defaultP1Field(_type));
@@ -98,7 +105,7 @@ class _MeterEditScreenState extends State<MeterEditScreen> {
   void dispose() {
     for (final c in [
       _name, _unit, _serial, _location, _provider, _barcode, _intD, _decD, _notes,
-      _price, _flat, _startVal, _register, _p1Host, _p1Path, _p1Field, _maxA,
+      _price, _flat, _startVal, _register, _p1Host, _p1Path, _p1Field, _maxA, _haName,
     ]) {
       c.dispose();
     }
@@ -240,7 +247,28 @@ class _MeterEditScreenState extends State<MeterEditScreen> {
           .showSnackBar(const SnackBar(content: Text('Adj nevet az órának')));
       return;
     }
+    final haName = _haOn ? _nullIfEmpty(_haName.text) : null;
+    if (haName != null) {
+      final entity = HaService.entityIdFor(haName);
+      String? error;
+      if (entity == 'input_number.') {
+        error = 'A Home Assistant változó nevében legyen betű vagy szám';
+      } else if (app.meters.any((o) =>
+          o.id != widget.meter?.id &&
+          (o.haName ?? '').trim().isNotEmpty &&
+          (o.haEntity ?? HaService.entityIdFor(o.haName!)) == entity)) {
+        error = 'Ezt a Home Assistant változót már egy másik óra használja';
+      }
+      if (error != null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+        return;
+      }
+    }
     final m = widget.meter ?? Meter(name: name);
+    // a küldés közben talált entitás a lista példányán van; névváltásnál újat keresünk
+    final current = app.meterById(widget.meter?.id);
+    m.haEntity = current != null && current.haName == haName ? current.haEntity : null;
+    m.haName = haName;
     m.name = name;
     m.type = _type;
     m.display = _display;
@@ -271,7 +299,22 @@ class _MeterEditScreenState extends State<MeterEditScreen> {
     for (final path in _pendingRefs) {
       await app.addReferencePhoto(id, path);
     }
-    if (mounted) Navigator.pop(context, id);
+    if (!mounted) return;
+    if (haName != null) {
+      // a segéd változó létrehozása és az állás elküldése a képernyő bezárása után fut le
+      final messenger = ScaffoldMessenger.of(context);
+      unawaited(app.syncHa(force: true, onlyMeter: id).then((_) {
+        final error = app.haErrors[id];
+        final entity = app.meterById(id)?.haEntity;
+        final text = error != null
+            ? 'Home Assistant: $error'
+            : entity != null
+                ? 'Home Assistant rendben: $entity'
+                : 'Home Assistant: add meg a címet és a tokent a Beállításokban.';
+        messenger.showSnackBar(SnackBar(content: Text(text), duration: const Duration(seconds: 6)));
+      }));
+    }
+    Navigator.pop(context, id);
   }
 
   Future<void> _delete(AppState app) async {
@@ -496,7 +539,7 @@ class _MeterEditScreenState extends State<MeterEditScreen> {
               (d) => _billingDate = d),
           const SizedBox(height: 12),
           DropdownButtonFormField<int>(
-            value: _periodMonths,
+            initialValue: _periodMonths,
             decoration: const InputDecoration(labelText: 'Az elszámolási időszak hossza'),
             items: [
               for (final n in const [1, 2, 3, 4, 6, 12])
@@ -564,7 +607,7 @@ class _MeterEditScreenState extends State<MeterEditScreen> {
             const SizedBox(height: 12),
             TextField(
               controller: _p1Field,
-              decoration: InputDecoration(
+              decoration: const InputDecoration(
                 labelText: 'Mérőállás mező a válaszban',
                 helperText: 'Villany összes fogyasztás: total_power_import_kwh',
                 helperMaxLines: 2,
@@ -612,6 +655,45 @@ class _MeterEditScreenState extends State<MeterEditScreen> {
                 onPressed: _p1Host.text.trim().isEmpty ? null : _testP1,
               ),
             ),
+          ],
+
+          _section('Home Assistant'),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Állás küldése a Home Assistantnak'),
+            subtitle: Text(app.settings.haUrl.trim().isEmpty || app.settings.haToken.trim().isEmpty
+                ? 'A címet és a tokent a Beállításokban add meg.'
+                : 'Minden új jóváhagyott állás elmegy; a segéd változót az app hozza létre.'),
+            value: _haOn,
+            onChanged: (v) => setState(() {
+              _haOn = v;
+              // javaslat az óra nevéből, átírható
+              if (v && _haName.text.trim().isEmpty) {
+                final n = _name.text.trim().isEmpty ? '${Meter.typeLabelOf(_type)} óra' : _name.text.trim();
+                _haName.text = '$n állás';
+              }
+            }),
+          ),
+          if (_haOn) ...[
+            const SizedBox(height: 8),
+            TextField(
+              controller: _haName,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: 'Segéd változó neve',
+                helperText: _haName.text.trim().isEmpty
+                    ? 'Pl. Gázóra állás'
+                    : 'Entitás: ${widget.meter?.haName == _haName.text.trim() && widget.meter?.haEntity != null ? widget.meter!.haEntity : HaService.entityIdFor(_haName.text)}',
+                helperMaxLines: 3,
+                prefixIcon: const Icon(Icons.home_outlined),
+              ),
+            ),
+            if (app.haErrors[widget.meter?.id] != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(app.haErrors[widget.meter!.id]!,
+                    style: TextStyle(color: Theme.of(context).colorScheme.error)),
+              ),
           ],
 
           _section('Azonosítás'),

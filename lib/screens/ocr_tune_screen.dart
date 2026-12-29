@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
@@ -298,7 +298,7 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
 
   Future<void> _importTemplate() async {
     final picked = await FilePicker.pickFiles(type: FileType.any);
-    final path = picked?.single.path;
+    final path = picked.isEmpty ? null : picked.first.path;
     if (path == null) return;
     try {
       final j = jsonDecode(await File(path).readAsString());
@@ -361,8 +361,11 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
     if (_log != null) await addJson('oraleolvaso_ocr_kiprobalas_naplo_$stamp.json', _log!);
     final al = autoLog ?? _autoLog;
     if (al != null) await addJson('oraleolvaso_ocr_automata_naplo_$stamp.json', al);
-    await Share.shareXFiles(files,
-        subject: 'Óraleolvasó OCR hangolás', text: 'OCR beállítások, mintakép, feldolgozott képek és naplók');
+    await SharePlus.instance.share(ShareParams(
+      files: files,
+      subject: 'Óraleolvasó OCR hangolás',
+      text: 'OCR beállítások, mintakép, feldolgozott képek és naplók',
+    ));
   }
 
   Future<void> _apply() async {
@@ -401,7 +404,7 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
             const Text('Előbb vegyél fel egy órát az Órák nyilvántartásában.')
           else ...[
             DropdownButtonFormField<int>(
-              value: _meterId,
+              initialValue: _meterId,
               decoration: const InputDecoration(labelText: 'Óra'),
               items: [for (final m in app.meters) DropdownMenuItem(value: m.id, child: Text(m.name))],
               onChanged: _busy
@@ -488,7 +491,7 @@ class _OcrTuneScreenState extends State<OcrTuneScreen> {
             Text('Sablonok', style: theme.textTheme.titleMedium),
             const SizedBox(height: 8),
             DropdownButtonFormField<int>(
-              value: tplIndex < 0 ? null : tplIndex,
+              initialValue: tplIndex < 0 ? null : tplIndex,
               hint: Text(_t.name.isEmpty ? 'Egyedi beállítás' : _t.name),
               decoration: const InputDecoration(labelText: 'Betöltés sablonból'),
               items: [

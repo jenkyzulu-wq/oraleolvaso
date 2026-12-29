@@ -10,10 +10,12 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'db.dart';
 import 'models.dart';
 import 'build_info.dart';
+import 'services/ha_service.dart';
 import 'services/p1_service.dart';
 import 'services/update_service.dart';
 import 'services/ai_service.dart';
@@ -84,6 +86,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     _timer = Timer.periodic(const Duration(seconds: 60), (_) {
       unawaited(processPending());
       unawaited(autoP1());
+      unawaited(syncHa());
     });
     unawaited(processPending());
     unawaited(autoP1());
@@ -94,6 +97,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       unawaited(processPending());
       unawaited(autoP1());
+      unawaited(syncHa());
     }
   }
 
@@ -109,6 +113,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     readings = await Db.instance.readings();
     refs = await Db.instance.refs();
     notifyListeners();
+    // új vagy módosult mérőállás: mehet a Home Assistantnak
+    unawaited(syncHa());
   }
 
   // ---- Leolvasás-képek (az adatbázisban), kis gyorsítótárral ----
@@ -174,11 +180,11 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     return f;
   }
 
-  Future<void> shareBackup(File f) => Share.shareXFiles(
-        [XFile(f.path, mimeType: 'application/json')],
+  Future<void> shareBackup(File f) => SharePlus.instance.share(ShareParams(
+        files: [XFile(f.path, mimeType: 'application/json')],
         subject: 'Óraleolvasó mentés',
         text: 'Óraleolvasó mentés (${p.basename(f.path)})',
-      );
+      ));
 
   Future<BackupInfo> inspectBackup(File f) async => (await BackupService.read(f)).info;
 
@@ -366,6 +372,96 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     final c = LocalOcr.changing(m, last!.value, maxPlausibleValue(m));
     if (c == null) return (digits: lastDigits, exact: false);
     return (digits: c.prefix + '–' * c.k, exact: true);
+  }
+
+  // ---- Home Assistant ----
+  /// Az utolsó küldés hibája óránként (üres, ha minden rendben).
+  final Map<int, String> haErrors = {};
+  final Map<int, DateTime> _haRetryAfter = {};
+  Future<void> _haQueue = Future.value();
+
+  /// A HA-ba küldendő órák utolsó jóváhagyott állását elküldi; a hiányzó segéd változót
+  /// létrehozza. Ha nincs kapcsolat, később (percenként ellenőrizve) újrapróbálja.
+  /// [force]: a már elküldött értéket is újraküldi, és nem vár hiba után.
+  Future<void> syncHa({bool force = false, int? onlyMeter}) {
+    return _haQueue = _haQueue
+        .then((_) => _syncHa(force, onlyMeter))
+        .catchError((Object _) {});
+  }
+
+  Future<void> _syncHa(bool force, int? onlyMeter) async {
+    if (settings.haUrl.trim().isEmpty || settings.haToken.trim().isEmpty) return;
+    final wanted = [
+      for (final m in meters)
+        if (m.id != null && (m.haName ?? '').trim().isNotEmpty)
+          if (onlyMeter == null || m.id == onlyMeter) m
+    ];
+    if (wanted.isEmpty) return;
+
+    final prefs = await SharedPreferences.getInstance();
+    var sent = <String, dynamic>{};
+    try {
+      sent = jsonDecode(prefs.getString('ha_sent') ?? '{}') as Map<String, dynamic>;
+    } catch (_) {}
+
+    var changed = false;
+    for (final m in wanted) {
+      final id = m.id!;
+      final value = lastConfirmed(id)?.value;
+      var entity = m.haEntity ?? HaService.entityIdFor(m.haName!);
+      final key = '${settings.haUrl.trim()}|$entity|$value';
+      final done = m.haEntity != null && (value == null || sent['$id'] == key);
+      final wait = _haRetryAfter[id];
+      if (!force && (done || (wait != null && DateTime.now().isBefore(wait)))) continue;
+      try {
+        final ha = HaService(settings.haUrl, settings.haToken);
+        var state = await ha.state(entity);
+        if (state == null) {
+          var step = 1.0;
+          for (var d = 0; d < m.decDigits; d++) {
+            step /= 10;
+          }
+          var max = 1.0;
+          for (var d = 0; d < m.intDigits; d++) {
+            max *= 10;
+          }
+          entity = await ha.createNumber(
+            name: m.haName!.trim().replaceFirst('input_number.', ''),
+            max: max,
+            step: step,
+            unit: m.unit,
+            icon: switch (m.type) {
+              'gas' => 'mdi:meter-gas',
+              'electric' => 'mdi:meter-electric',
+              _ => 'mdi:water',
+            },
+          );
+        }
+        if (entity != m.haEntity) {
+          await Db.instance.setHaEntity(id, m.haName!, entity);
+          m.haEntity = entity;
+        }
+        if (value != null) {
+          final attributes = state?['attributes'];
+          final limit = attributes is Map ? attributes['max'] : null;
+          if (limit is num && value > limit) {
+            throw HaException(
+                'A(z) $entity legnagyobb értéke ($limit) kisebb a mérőállásnál. Növeld meg a HA-ban.');
+          }
+          await ha.setValue(entity, value);
+          sent['$id'] = '${settings.haUrl.trim()}|$entity|$value';
+          await prefs.setString('ha_sent', jsonEncode(sent));
+        }
+        _haRetryAfter.remove(id);
+        haErrors.remove(id);
+        changed = true;
+      } catch (e) {
+        _haRetryAfter[id] = DateTime.now().add(const Duration(minutes: 5));
+        haErrors[id] = e is HaException ? e.message : '$e';
+        changed = true;
+      }
+    }
+    if (changed) notifyListeners();
   }
 
   // ---- Beállítások ----
@@ -732,6 +828,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     r.confirmed = false;
     await Db.instance.updateReading(r);
     notifyListeners();
+    unawaited(syncHa());
   }
 
   Future<void> deleteReading(Reading r) async {
@@ -764,7 +861,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       for (final r in todo) {
         final meter = meterById(r.meterId);
         final last = lastConfirmed(r.meterId, before: r.takenAt, excludeId: r.id)?.value;
-        final imageFile0 = await this.imageFile(r);
+        final imageFile0 = await imageFile(r);
         if (imageFile0 == null) {
           r.aiStatus = 'error';
           r.aiError = 'Nincs kép a leolvasáshoz.';
@@ -841,6 +938,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     final tmp = await getTemporaryDirectory();
     final f = File(p.join(tmp.path, 'dataset.jsonl'));
     await f.writeAsString(lines.join('\n'));
-    await Share.shareXFiles([XFile(f.path), ...files], text: 'Óraleolvasó adathalmaz');
+    await SharePlus.instance
+        .share(ShareParams(files: [XFile(f.path), ...files], text: 'Óraleolvasó adathalmaz'));
   }
 }

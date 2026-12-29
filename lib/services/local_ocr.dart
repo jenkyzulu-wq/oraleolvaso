@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
@@ -380,7 +379,7 @@ class LocalOcr {
       'olvasat': r.value,
       'javított': fixed?.value,
     });
-    return fixed == null ? LocalOcrResult(null, r.raw, split: r.split) : fixed;
+    return fixed ?? LocalOcrResult(null, r.raw, split: r.split);
   }
 
   static Future<LocalOcrResult> _read0(String path, Meter? meter,

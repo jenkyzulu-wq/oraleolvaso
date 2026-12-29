@@ -111,7 +111,7 @@ class AiService {
     return parse('$content', meter);
   }
 
-  /// A modell válaszának feldolgozása (a <think> blokkok és a körítés nem zavar).
+  /// A modell válaszának feldolgozása (a `<think>` blokkok és a körítés nem zavar).
   static AiResult parse(String text, Meter? meter) {
     final start = text.indexOf('{');
     final end = text.lastIndexOf('}');

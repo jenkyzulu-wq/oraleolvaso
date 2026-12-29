@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'dart:typed_data';
 
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart' show IconData, Icons;
 
 class Meter {
@@ -37,6 +38,10 @@ class Meter {
   int phases; // 1 vagy 3
   double maxCurrentA; // a fázisonkénti biztosíték / főkapcsoló névleges árama (A)
 
+  // Home Assistant: a segéd változó neve, és a hozzá talált / létrehozott entitás
+  String? haName;
+  String? haEntity;
+
   Meter({
     this.id,
     required this.name,
@@ -64,6 +69,8 @@ class Meter {
     this.p1Auto = false,
     this.phases = 3,
     this.maxCurrentA = 16,
+    this.haName,
+    this.haEntity,
   });
 
   /// P1 csak a villany- és a gázóránál van (a vízóra értéke nem jön a P1 portról).
@@ -128,6 +135,8 @@ class Meter {
         'billing_date': billingDate?.millisecondsSinceEpoch,
         'period_months': periodMonths,
         'billing_start_value': billingStartValue,
+        'ha_name': haName,
+        'ha_entity': haEntity,
       };
 
   factory Meter.fromMap(Map<String, Object?> m) => Meter(
@@ -157,6 +166,8 @@ class Meter {
         billingDate: _dt(m['billing_date']),
         periodMonths: (m['period_months'] as int?) ?? 12,
         billingStartValue: (m['billing_start_value'] as num?)?.toDouble(),
+        haName: m['ha_name'] as String?,
+        haEntity: m['ha_entity'] as String?,
       );
 
   /// Az érték szétbontása egész és tizedes számjegyekre (fix hosszal).

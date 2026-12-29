@@ -8,7 +8,7 @@ import 'models.dart';
 
 class Db {
   Db._();
-  static const int schemaVersion = 10;
+  static const int schemaVersion = 11;
   static final Db instance = Db._();
 
   Database? _db;
@@ -48,7 +48,9 @@ class Db {
             p1_field TEXT NOT NULL DEFAULT 'total_power_import_kwh',
             p1_auto INTEGER NOT NULL DEFAULT 0,
             phases INTEGER NOT NULL DEFAULT 3,
-            max_current_a REAL NOT NULL DEFAULT 16
+            max_current_a REAL NOT NULL DEFAULT 16,
+            ha_name TEXT,
+            ha_entity TEXT
           )''');
         await d.execute('''
           CREATE TABLE meter_refs(
@@ -156,8 +158,20 @@ class Db {
         if (oldV < 10) {
           await _createDigitSamples(d);
         }
+        // v10 -> v11: Home Assistant segéd változó
+        if (oldV < 11) {
+          await d.execute('ALTER TABLE meters ADD COLUMN ha_name TEXT');
+          await d.execute('ALTER TABLE meters ADD COLUMN ha_entity TEXT');
+        }
       },
     );
+  }
+
+  /// Az óra Home Assistant entitásának megjegyzése.
+  Future<void> setHaEntity(int meterId, String haName, String entityId) async {
+    // a név is feltétel: közben átírt névhez nem tartozhat a régi entitás
+    await (await db).update('meters', {'ha_entity': entityId},
+        where: 'id = ? AND ha_name = ?', whereArgs: [meterId, haName]);
   }
 
   static Future<void> _createDailyTemps(Database d) async {

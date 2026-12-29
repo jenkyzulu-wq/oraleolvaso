@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:camera/camera.dart';
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -135,6 +136,8 @@ class _CameraScreenState extends State<CameraScreen>
   }
 
   Future<void> _initCamera() async {
+    // a beállításokat még az első várakozás előtt kérjük el a contextből
+    final settings = context.read<AppState>().settings;
     try {
       final cams = await availableCameras();
       if (cams.isEmpty) {
@@ -147,7 +150,7 @@ class _CameraScreenState extends State<CameraScreen>
       );
       final c = CameraController(
         back,
-        _preset(context.read<AppState>().settings.camResolution),
+        _preset(settings.camResolution),
         enableAudio: false,
         imageFormatGroup: ImageFormatGroup.jpeg,
       );
@@ -161,18 +164,22 @@ class _CameraScreenState extends State<CameraScreen>
       } catch (_) {}
       try {
         // negatív korrekció: sötétebb kép, rövidebb záridő, kevésbé mosódik el a mozgó számjegy
-        final ev = context.read<AppState>().settings.exposureEv;
+        final ev = settings.exposureEv;
         if (ev != 0) {
           final lo = await c.getMinExposureOffset();
           final hi = await c.getMaxExposureOffset();
           await c.setExposureOffset(ev.clamp(lo, hi).toDouble());
         }
       } catch (_) {}
+      if (!mounted) {
+        await c.dispose();
+        return;
+      }
       setState(() {
         _controller = c;
         _torch = false;
       });
-      if (context.read<AppState>().settings.torchMode == 'on') await _setTorch(true);
+      if (settings.torchMode == 'on') await _setTorch(true);
       if (_live) unawaited(_liveLoop());
     } on CameraException catch (e) {
       if (!mounted) return;

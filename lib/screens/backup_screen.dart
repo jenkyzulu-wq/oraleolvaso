@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -57,7 +58,7 @@ class _BackupScreenState extends State<BackupScreen> {
   Future<void> _restore() async {
     final app = context.read<AppState>();
     final picked = await FilePicker.pickFiles(type: FileType.any);
-    final path = picked?.single.path;
+    final path = picked.isEmpty ? null : picked.first.path;
     if (path == null || !mounted) return;
     setState(() {
       _busy = true;

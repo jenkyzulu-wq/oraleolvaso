@@ -1,4 +1,5 @@
 
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -375,7 +376,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
         children: [
           Expanded(
             child: DropdownButtonFormField<int?>(
-              value: meter?.id,
+              initialValue: meter?.id,
               isExpanded: true,
               decoration: InputDecoration(
                 labelText: 'Óra',

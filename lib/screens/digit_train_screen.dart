@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:image/image.dart' as img;
 import 'package:intl/intl.dart';
@@ -130,7 +131,7 @@ class _DigitTrainScreenState extends State<DigitTrainScreen> {
               children: [
                 if (candidates.length > 1)
                   DropdownButtonFormField<int>(
-                    value: m.id,
+                    initialValue: m.id,
                     decoration: const InputDecoration(labelText: 'Óra'),
                     items: [for (final x in candidates) DropdownMenuItem(value: x.id, child: Text(x.name))],
                     onChanged: (v) {

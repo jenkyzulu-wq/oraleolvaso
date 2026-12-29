@@ -1,4 +1,5 @@
 import 'package:fl_chart/fl_chart.dart';
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 /// Jól olvasható tooltip a diagramokhoz: a háttér a téma "inverz" felülete, a szöveg

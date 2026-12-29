@@ -1,5 +1,6 @@
 import 'dart:async';
 
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import 'fx.dart';
@@ -46,7 +47,7 @@ class _ConsumptionLedState extends State<ConsumptionLed> {
     _timer = null;
     final blink = FxScope.on(context);
     // takarásban lévő lapon nem villog
-    final visible = TickerMode.of(context);
+    final visible = TickerMode.valuesOf(context).enabled;
     if (!widget.active || !blink || !visible) {
       _lit = widget.active && !blink;
       return;

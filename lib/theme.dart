@@ -1,3 +1,4 @@
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import 'control_style.dart';
@@ -293,7 +294,11 @@ class _BackdropTransitions extends PageTransitionsBuilder {
   }
 }
 
-ThemeData buildTheme(Settings s, Brightness brightness) {
+/// A beállított forma; üres vagy ismeretlen azonosítónál a témáé.
+ControlStyle styleFor(Settings s) =>
+    ControlStyle.values.asNameMap()[s.styleId] ?? themeById(s.themeId).style;
+
+ThemeData buildTheme(Settings s, Brightness brightness, {ControlStyle? style}) {
   final theme = themeById(s.themeId);
   final dark = brightness == Brightness.dark;
   final amoled = dark && s.amoled;
@@ -311,8 +316,7 @@ ThemeData buildTheme(Settings s, Brightness brightness) {
   }
   final backdrop = amoled ? null : tones.backdrop;
 
-  final cs = theme.style;
-  final steam = cs == ControlStyle.steampunk;
+  final cs = style ?? styleFor(s);
   final brutal = cs == ControlStyle.brutal;
   final minimal = cs == ControlStyle.minimal;
   final neon = cs == ControlStyle.neon;
@@ -320,7 +324,17 @@ ThemeData buildTheme(Settings s, Brightness brightness) {
 
   final fieldRadius = BorderRadius.circular(cs.fieldRadius);
   final btnShape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(cs.buttonRadius));
-  final outlinedFields = steam || brutal || minimal || neon;
+  final outlinedFields = brutal ||
+      minimal ||
+      neon ||
+      const {
+        ControlStyle.steampunk,
+        ControlStyle.retro,
+        ControlStyle.instrument,
+        ControlStyle.terminal,
+        ControlStyle.blueprint,
+        ControlStyle.inset,
+      }.contains(cs);
   final fieldWidth = brutal ? 2.0 : 1.2;
   OutlineInputBorder fb(Color c, double w) =>
       OutlineInputBorder(borderRadius: fieldRadius, borderSide: BorderSide(color: c, width: w));
@@ -328,77 +342,16 @@ ThemeData buildTheme(Settings s, Brightness brightness) {
 
   // Gomb háttere a stílus szerint (színátmenet / fény / árnyék).
   Widget Function(BuildContext, Set<WidgetState>, Widget?)? filledBg;
-  if (cs == ControlStyle.clay || steam || brutal || neon || glass) {
+  if (buttonDecoration(cs, scheme, pressed: false) != null) {
     filledBg = (context, states, child) {
       if (states.contains(WidgetState.disabled)) return child ?? const SizedBox.shrink();
-      final p = scheme.primary;
-      final pressed = states.contains(WidgetState.pressed);
-      final radius = BorderRadius.circular(cs.buttonRadius);
-      final BoxDecoration deco;
-      switch (cs) {
-        case ControlStyle.steampunk:
-          deco = BoxDecoration(
-            borderRadius: radius,
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: pressed
-                  ? const [Color(0xFF8A5A1E), Color(0xFFD9A441)]
-                  : const [Color(0xFFE9C26A), kBrass, Color(0xFF8A5A1E)],
-            ),
-            border: Border.all(color: kLeather, width: 2),
-            boxShadow: pressed
-                ? null
-                : const [BoxShadow(color: Color(0x55000000), blurRadius: 6, offset: Offset(2, 4))],
-          );
-        case ControlStyle.brutal:
-          deco = BoxDecoration(
-            borderRadius: radius,
-            color: p,
-            border: Border.all(color: scheme.outline, width: 2.5),
-            boxShadow: pressed ? null : [BoxShadow(color: scheme.outline, offset: const Offset(4, 4))],
-          );
-        case ControlStyle.neon:
-          deco = BoxDecoration(
-            borderRadius: radius,
-            gradient: LinearGradient(colors: [p, Color.lerp(p, scheme.tertiary, pressed ? 0.9 : 0.6)!]),
-            boxShadow: [BoxShadow(color: p.withValues(alpha: pressed ? 0.25 : 0.55), blurRadius: 16)],
-          );
-        case ControlStyle.glass:
-          deco = BoxDecoration(
-            borderRadius: radius,
-            gradient: LinearGradient(colors: [p, Color.lerp(p, scheme.tertiary, pressed ? 0.8 : 0.45)!]),
-            border: Border.all(color: Colors.white.withValues(alpha: dark ? 0.35 : 0.7)),
-          );
-        default:
-          deco = BoxDecoration(
-            borderRadius: radius,
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: pressed
-                  ? [Color.lerp(p, Colors.black, 0.12)!, p]
-                  : [Color.lerp(p, Colors.white, 0.22)!, p, Color.lerp(p, Colors.black, 0.10)!],
-              stops: pressed ? null : const [0.0, 0.5, 1.0],
-            ),
-            boxShadow: pressed
-                ? null
-                : [BoxShadow(color: p.withValues(alpha: 0.35), blurRadius: 14, offset: const Offset(0, 6))],
-          );
-      }
+      final deco = buttonDecoration(cs, scheme, pressed: states.contains(WidgetState.pressed))!;
       return DecoratedBox(decoration: deco, child: child);
     };
   }
 
-  final BorderSide cardSide = switch (cs) {
-    ControlStyle.clay || ControlStyle.soft => BorderSide.none,
-    ControlStyle.neon => BorderSide(color: scheme.primary.withValues(alpha: 0.55), width: 1.2),
-    ControlStyle.glass => BorderSide(color: Colors.white.withValues(alpha: dark ? 0.18 : 0.8)),
-    ControlStyle.brutal => BorderSide(color: scheme.outline, width: 2.5),
-    ControlStyle.minimal => BorderSide(color: scheme.outlineVariant),
-    ControlStyle.modern || ControlStyle.steampunk =>
-      BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.6)),
-  };
+  final cardSide = cardBorderSide(cs, scheme);
+  final outlinedSide = buttonSide(cs, scheme);
 
   return ThemeData(
     useMaterial3: true,
@@ -444,7 +397,7 @@ ThemeData buildTheme(Settings s, Brightness brightness) {
         minimumSize: const Size(64, 52),
         shape: btnShape,
         elevation: filledBg == null ? null : 0,
-        foregroundColor: steam ? kLeather : null,
+        foregroundColor: buttonForeground(cs, scheme),
         backgroundBuilder: filledBg,
         textStyle: TextStyle(
           fontFamily: theme.font,
@@ -458,13 +411,7 @@ ThemeData buildTheme(Settings s, Brightness brightness) {
       style: OutlinedButton.styleFrom(
         minimumSize: const Size(64, 48),
         shape: btnShape,
-        side: brutal
-            ? BorderSide(color: scheme.outline, width: 2.5)
-            : steam
-                ? const BorderSide(color: kBrass, width: 2.5)
-                : neon
-                    ? BorderSide(color: scheme.tertiary, width: 1.5)
-                    : null,
+        side: outlinedSide,
       ),
     ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(

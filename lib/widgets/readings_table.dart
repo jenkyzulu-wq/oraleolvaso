@@ -1,3 +1,4 @@
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -94,7 +95,7 @@ class _ReadingsTableState extends State<ReadingsTable> {
                 const DataColumn(label: Text('Időpont')),
                 DataColumn(label: Text('Állás (${m.unit})'), numeric: true),
                 DataColumn(label: Text('Változás (${m.unit})'), numeric: true),
-                DataColumn(label: Text('Napi átlag'), numeric: true),
+                const DataColumn(label: Text('Napi átlag'), numeric: true),
               ],
               rows: [
                 for (final row in visible)

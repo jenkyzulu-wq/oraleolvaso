@@ -1,5 +1,6 @@
 import 'dart:async';
 
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -27,7 +28,7 @@ class MeterApp extends StatelessWidget {
     // Csak a megjelenés beállításainak változására építjük újra a MaterialApp-ot.
     context.select<AppState, String>((a) {
       final s = a.settings;
-      return '${s.themeMode}|${s.themeId}|${s.amoled}|${s.effects}';
+      return '${s.themeMode}|${s.themeId}|${s.styleId}|${s.amoled}|${s.effects}';
     });
     final s = context.read<AppState>().settings;
 

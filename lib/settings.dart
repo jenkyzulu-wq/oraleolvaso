@@ -124,6 +124,11 @@ class Settings {
   String themeMode; // system | light | dark
   int themeVer; // téma-migráció: 1 = a Mérőóra színvilág és az Agyag stílus az alap
   String themeId; // a theme.dart kThemes egyik azonosítója
+  String styleId; // a ControlStyle neve; üres: a téma saját formája
+
+  // Home Assistant: cím (pl. http://192.168.1.10:8123) és hosszú élettartamú token
+  String haUrl;
+  String haToken;
   bool amoled;
   bool effects; // látványos effektek és animációk
 
@@ -176,6 +181,9 @@ class Settings {
     this.themeMode = 'system',
     this.themeVer = 1,
     this.themeId = 'meter',
+    this.styleId = '',
+    this.haUrl = '',
+    this.haToken = '',
     this.amoled = false,
     this.effects = true,
     this.frameCx = 0.5,
@@ -246,6 +254,9 @@ class Settings {
         'themeMode': themeMode,
         'themeVer': themeVer,
         'themeId': themeId,
+        'styleId': styleId,
+        'haUrl': haUrl,
+        'haToken': haToken,
         'amoled': amoled,
         'effects': effects,
         'frameCx': frameCx,
@@ -317,6 +328,9 @@ class Settings {
         themeMode: (j['themeMode'] as String?) ?? 'system',
         themeVer: 1,
         themeId: (j['themeId'] as String?) ?? _oldTheme(j),
+        styleId: (j['styleId'] as String?) ?? '',
+        haUrl: (j['haUrl'] as String?) ?? '',
+        haToken: (j['haToken'] as String?) ?? '',
         amoled: (j['amoled'] as bool?) ?? false,
         effects: (j['effects'] as bool?) ?? true,
         frameCx: (j['frameCx'] as num?)?.toDouble() ?? 0.5,

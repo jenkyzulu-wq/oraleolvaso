@@ -8,7 +8,7 @@ jóváhagyás → helyi SQLite adatbázis, grafikonok, statisztika.
 
 Dupla kattintás a `setup_and_build.bat` fájlra: telepíti a Git-et, a JDK 17-et, a Flutter SDK-t (`C:\Claude\tools`) és az Android SDK-t, legenerálja az `android/` mappát, beállítja a manifestet, majd lefordítja az `oraleolvaso.apk` fájlt (a `build.bat` módonként `oraleolvaso-<mód>.apk` néven adja). A telefonon az alkalmazás neve **Óraleolvasó**. Újrafuttatható; a napló a `setup_build.log` fájlba kerül.
 
-Utána a gyors fordításhoz: `build.bat` (release APK), `build.bat debug`, `build.bat release clean`, `build.bat release install` (USB-s telefonra telepít), `build.bat analyze` (csak elemzés). A napló a `build.log` fájlba kerül.
+Utána a gyors fordításhoz: `build.bat` (release APK), `build.bat debug`, `build.bat release clean`, `build.bat release install` (USB-s telefonra telepít), `build.bat analyze` (csak elemzés). A napló a `build.log` fájlba kerül. A `build.ps1` fordítás előtt törli a régi, már nem használt forrásfájlokat. A `package:flutter/material.dart` elavulási jelzése (Flutter 3.50) egyelőre fájlonként el van némítva; a `material_ui` csomagra átállás későbbi feladat.
 
 ## Kézi indítás
 
@@ -70,7 +70,7 @@ Ha a pub verziók ütköznek, futtasd: `flutter pub upgrade --major-versions`.
 - **Gyári szám**: a teljes kép OCR szövegéből az app javaslatot tesz a gyári számra (leolvasás képernyő és az
   óra adatlapja: dokumentum-szkenner ikon). Ha az órának meg van adva a gyári száma, a leolvasáskor ez alapján is
   azonosítja (1-2 felismerési hibát elnéz). Az azonosítás sorrendje: vonalkód → gyári szám → képi hasonlóság.
-- **Megjelenés**: Beállítások → Megjelenés: rendszer/világos/sötét mód, téma (legördülő lista), valódi fekete (AMOLED) sötét mód, effektek.
+- **Megjelenés**: Beállítások → Megjelenés: rendszer/világos/sötét mód, téma (legördülő lista), valódi fekete (AMOLED) sötét mód, effektek. A **Forma** sorban a kártyák, gombok és mezők formája a színektől függetlenül, előnézeti listából választható (16 forma vagy „a téma szerint”).
 - **Egyedi vezérlők**: mechanikus számláló stílusú kijelző (fekete egész, piros tizedes számjegyek) és ugyanilyen
   szerkeszthető „dobok”: a számjegyek fel-le húzással vagy a nyilakkal léptethetők.
 
@@ -141,7 +141,7 @@ Minden jóváhagyott mérés után felugrik egy összefoglaló: változás az el
 
 Minden óra adatlapján megadható: **egységár** (Ft / mértékegység), **havi átalány** (Ft / hó), **fordulónap**
 (az elszámolási időszak kezdete), az **időszak hossza** (1, 2, 3, 4, 6 vagy 12 hónap) és opcionálisan a
-**mérőállás a fordulónapon**. Az óra részletes nézetében (és röviden a főképernyő kártyáján) az app mindig mutatja:
+**mérőállás a fordulónapon**. Az óra részletes nézetében az app mindig mutatja:
 - a fordulónap óta mért fogyasztást és annak értékét az egységáron,
 - a befizetett átalányt eddig (a hónapok hosszával arányosan),
 - az **egyenleget** (túlfizetés / hátralék, színen kívül ikonnal és szöveggel is jelölve),
@@ -187,6 +187,16 @@ az Ollamán/szerveren futtatva csak a végpontnál kell megadni.
 - A képi azonosítás az egész kép ujjlenyomatán alapul: ugyanabból a szögből, hasonló
   fényben készült fotókon működik jól. Ha nem, a vonalkód a megbízható út.
 - Később: saját TFLite számjegy-osztályozó a telefonra (az exportált adathalmazból tanítva) az offline pontosság javítására.
+
+## Home Assistant
+
+Beállítások → **Home Assistant**: a HA címe (pl. `http://192.168.1.10:8123`, `.local` név helyett érdemes IP címet írni) és egy **hosszú élettartamú hozzáférési token** (HA profil → Biztonság). A token **adminisztrátor** felhasználóé legyen, mert a segéd változó létrehozásához ez kell.
+
+Az óra szerkesztésénél kapcsold be az **Állás küldése a Home Assistantnak** kapcsolót, és add meg a segéd változó nevét (az app javasol egyet). Az app a nevet ékezet nélküli azonosítóvá alakítja (`Gázóra állás` → `input_number.gazora_allas`); ha ilyen még nincs, létrehozza, ha már van, abba ír. Teljes `input_number.…` azonosító is megadható.
+
+Az app az óra **legutóbbi jóváhagyott** állását küldi (mentéskor; ha a HA nem érhető el, nyitott appnál vagy a következő indításkor pótolja). A HA-ban az érték a küldés időpontjával jelenik meg, nem a leolvasáséval, és a köztes, el nem küldött állások nem kerülnek át. Az `input_number` a HA Energia irányítópultján közvetlenül nem használható (ahhoz sablon érzékelő kell).
+
+A cím és a token az app beállításaiban tárolódik, a mentésfájlba nem kerül be. Http címen a token titkosítatlanul megy át a helyi hálózaton.
 
 ## P1 részletező ablak (fázisonként)
 

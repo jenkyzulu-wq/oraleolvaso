@@ -1,5 +1,5 @@
-- Új témák: Neon éjszaka, Aurora üveg, Minimál, Neobrutalista, Erdő, Óceán (a Mérőóra és a Steampunk megmaradt), mind világos és sötét változattal.
-- Változás: a téma egyetlen legördülő listából választható; a külön színkörök, kezelőelem-stílus gombok és az előnézeti kártya megszűntek. A korábbi választás a legközelebbi témára áll át.
-- Új: a kezdőlapon minden óra alatt látszik, mennyivel nőtt az utolsó mérés az előző naphoz képest (pl. +5 kWh), és a napi átlagfogyasztás.
-- Új: süllyesztett zöld LED az órakártyák jobb alsó sarkában; másodpercenként felvillan, ha az utolsó mérésnél volt fogyasztás, egyébként sötét marad.
-- Új: az LCD kijelző számjegyei is pörögnek megjelenéskor és változáskor.
+- Javítás: a mentés visszaállításánál és a sablon importálásánál a fájlválasztó bezárása (Mégse) már nem okoz hibát.
+- Karbantartás: a fordítási figyelmeztetések javítva (elavult hívások, fölös importok), frissebb kamera plugin (camera 0.12) a jövőbeli Flutter verziókhoz.
+- Változás: tömörebb kezdőlap: a számsor kitölti a kártya szélességét, alatta csak az elmúlt hét napi átlaga és az utolsó változás látszik (a fordulónap és a havi fogyasztás az óra adatlapján maradt).
+- Új: a kártyák, gombok és mezők formája a témától függetlenül választható előnézeti listából (Beállítások > Megjelenés > Forma): Modern, Egyszerű, Domború 3D, Süllyesztett, Csillogó, Agyag, Puha, Üveg, Neon, Minimál, Retró, Neobrutalista, Műszer csavarokkal, Steampunk, Terminál, Tervrajz. A színtémák nem változtak.
+- Új: Home Assistant kapcsolat (Beállítások > Home Assistant: cím és hosszú élettartamú token). Az óránál elég a segéd változó nevét megadni, az app létrehozza (input_number) és minden új jóváhagyott állást elküld; kapcsolat nélkül később pótolja.

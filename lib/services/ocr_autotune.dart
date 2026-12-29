@@ -1,6 +1,5 @@
 import 'dart:io';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
@@ -97,17 +96,6 @@ class _Cfg {
   factory _Cfg.base(String lang, int psm) => _Cfg(
         {for (final e in _nums.entries) e.key: e.value.init},
         {..._nums.keys},
-        'lum',
-        false,
-        0,
-        lang,
-        psm,
-        0,
-      );
-
-  factory _Cfg.initial(String lang, int psm) => _Cfg(
-        {for (final e in _nums.entries) e.key: e.value.init},
-        <String>{},
         'lum',
         false,
         0,
@@ -973,7 +961,7 @@ class AutoTuneSession extends ChangeNotifier {
         'valid': valid,
         'quality': double.parse(q.toStringAsFixed(3)),
       });
-      _ms('3.$n Szétvágás ${_px(f)}-nél (${(f * 100).toStringAsFixed(1)}%): egész "${ip}" = ${ip.length} számjegy, '
+      _ms('3.$n Szétvágás ${_px(f)}-nél (${(f * 100).toStringAsFixed(1)}%): egész "$ip" = ${ip.length} számjegy, '
           'tizedes "$dp" = ${dp.length} számjegy (várt: ${meter.intDigits},${meter.decDigits}) → ${valid ? 'JÓ' : 'rossz'}');
       if ((valid && !chosenValid) || (valid == chosenValid && q > chosenQ + _eps)) {
         chosen = f;

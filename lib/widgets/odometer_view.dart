@@ -1,5 +1,5 @@
-import 'dart:ui' show FontFeature;
 
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 /// A mérőóra számlapja: fekete egész és piros tizedes dobok, a felismert számjegyekkel.

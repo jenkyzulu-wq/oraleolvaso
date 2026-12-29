@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import '../control_style.dart';
@@ -305,7 +306,12 @@ class _AmbientBackgroundState extends State<AmbientBackground> with SingleTicker
   /// A letisztult és a kemény vonalas témák háttere sima marad.
   bool _enabled(BuildContext context) {
     final style = controlStyleOf(context);
-    return FxScope.on(context) && style != ControlStyle.minimal && style != ControlStyle.brutal;
+    return FxScope.on(context) && !const {
+      ControlStyle.minimal,
+      ControlStyle.brutal,
+      ControlStyle.terminal,
+      ControlStyle.blueprint,
+    }.contains(style);
   }
 
   @override

@@ -1,10 +1,15 @@
+import 'dart:async';
+
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../app_state.dart';
+import '../services/ha_service.dart';
 import '../services/ai_service.dart';
 import '../build_info.dart';
 import 'about_screen.dart';
+import 'style_picker_screen.dart';
 import 'backup_screen.dart';
 import 'digit_train_screen.dart';
 import 'ocr_tune_screen.dart';
@@ -25,6 +30,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _user;
   late final TextEditingController _userLcd;
   late final TextEditingController _timeout;
+  late final TextEditingController _haUrl;
+  late final TextEditingController _haToken;
+  String? _haResult;
+  bool _haBusy = false;
+  bool _haShowToken = false;
 
   @override
   void initState() {
@@ -34,6 +44,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _user = TextEditingController(text: s.userPrompt);
     _userLcd = TextEditingController(text: s.userPromptLcd);
     _timeout = TextEditingController(text: '${s.timeoutSec}');
+    _haUrl = TextEditingController(text: s.haUrl);
+    _haToken = TextEditingController(text: s.haToken);
   }
 
   @override
@@ -42,6 +54,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _user.dispose();
     _userLcd.dispose();
     _timeout.dispose();
+    _haUrl.dispose();
+    _haToken.dispose();
     super.dispose();
   }
 
@@ -165,6 +179,56 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  /// A HA mezők azonnal mentődnek, hogy a próba és a küldés a beírt értékkel menjen.
+  void _storeHa(AppState app) {
+    app.settings.haUrl = _haUrl.text.trim();
+    app.settings.haToken = _haToken.text.trim();
+    unawaited(app.settings.save());
+  }
+
+  Future<void> _haRun(Future<String> Function() action) async {
+    setState(() {
+      _haBusy = true;
+      _haResult = null;
+    });
+    String result;
+    try {
+      result = await action();
+    } catch (e) {
+      result = e is HaException ? e.message : '$e';
+    }
+    if (mounted) {
+      setState(() {
+        _haBusy = false;
+        _haResult = result;
+      });
+    }
+  }
+
+  Future<String> _haTest(AppState app) async {
+    final user = await HaService(app.settings.haUrl, app.settings.haToken).currentUser();
+    return user.admin
+        ? 'Sikeres kapcsolat (${user.name}, adminisztrátor).'
+        : 'A kapcsolat működik, de ${user.name} nem adminisztrátor: a segéd változót nem tudja létrehozni.';
+  }
+
+  Future<String> _haSend(AppState app) async {
+    final meters = [
+      for (final m in app.meters)
+        if ((m.haName ?? '').trim().isNotEmpty) m
+    ];
+    if (meters.isEmpty) {
+      return 'Még egy óránál sincs bekapcsolva a küldés (óra szerkesztése > Home Assistant).';
+    }
+    // hiányzó cím / token esetén érthető hibát ad
+    HaService(app.settings.haUrl, app.settings.haToken);
+    await app.syncHa(force: true);
+    return [
+      for (final m in meters)
+        '${m.name}: ${app.haErrors[m.id] ?? 'rendben (${app.meterById(m.id)?.haEntity ?? '-'})'}'
+    ].join('\n');
+  }
+
   Widget _group(IconData icon, String title, String subtitle, List<Widget> children,
       {bool initiallyExpanded = false}) {
     return StyledCard(
@@ -214,7 +278,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 16),
           DropdownButtonFormField<String>(
-            value: themeById(s.themeId).id,
+            initialValue: themeById(s.themeId).id,
             isExpanded: true,
             decoration: const InputDecoration(labelText: 'Téma'),
             items: [
@@ -228,6 +292,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
             },
           ),
           const SizedBox(height: 8),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.widgets_outlined),
+            title: const Text('Forma (kártyák, gombok)'),
+            subtitle: Text(s.styleId.isEmpty
+                ? 'A téma szerint (${styleFor(s).label})'
+                : styleFor(s).label),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context)
+                .push(MaterialPageRoute<void>(builder: (_) => const StylePickerScreen())),
+          ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Valódi fekete (AMOLED) sötét módban'),
@@ -250,7 +325,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ], initiallyExpanded: true),
           _group(Icons.photo_camera_outlined, 'Kamera és mentett kép', 'Felbontás, mentett kép mérete', [
           DropdownButtonFormField<String>(
-            value: s.camResolution,
+            initialValue: s.camResolution,
             decoration: const InputDecoration(labelText: 'Kamera felbontása'),
             items: const [
               DropdownMenuItem(value: 'medium', child: Text('Közepes (480p, nagyon gyors)')),
@@ -291,7 +366,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 'A kamera következő megnyitásakor lép életbe.'),
           ),
           DropdownButtonFormField<int>(
-            value: [600, 800, 1200, 1600, 2000].contains(s.storeMaxSide) ? s.storeMaxSide : 1200,
+            initialValue: [600, 800, 1200, 1600, 2000].contains(s.storeMaxSide) ? s.storeMaxSide : 1200,
             decoration: const InputDecoration(labelText: 'Mentett kép mérete'),
             items: const [
               DropdownMenuItem(value: 600, child: Text('Kicsi (600 képpont, legkisebb adatbázis)')),
@@ -577,6 +652,60 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const Text('Ilyen gyakran kérdezi le a pillanatnyi fogyasztást az óra adatlapján és a '
               'részletező ablakban. Koppintásra mindig azonnal frissül.'),
           ]),
+          _group(Icons.home_outlined, 'Home Assistant', 'Mérőállások küldése a HA-ba', [
+          TextField(
+            controller: _haUrl,
+            keyboardType: TextInputType.url,
+            autocorrect: false,
+            onChanged: (_) => _storeHa(app),
+            decoration: const InputDecoration(
+              labelText: 'Home Assistant címe',
+              hintText: 'http://192.168.1.10:8123',
+              prefixIcon: Icon(Icons.link),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _haToken,
+            obscureText: !_haShowToken,
+            autocorrect: false,
+            enableSuggestions: false,
+            onChanged: (_) => _storeHa(app),
+            decoration: InputDecoration(
+              labelText: 'Hosszú élettartamú hozzáférési token',
+              prefixIcon: const Icon(Icons.key),
+              suffixIcon: IconButton(
+                tooltip: _haShowToken ? 'Token elrejtése' : 'Token mutatása',
+                icon: Icon(_haShowToken ? Icons.visibility_off : Icons.visibility),
+                onPressed: () => setState(() => _haShowToken = !_haShowToken),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          const Text('Tokent a HA-ban a profilodnál készíthetsz: Biztonság > Hosszú élettartamú '
+              'hozzáférési tokenek. Adminisztrátor felhasználóé legyen. Ezután az óra '
+              'szerkesztésénél kapcsold be a küldést és adj nevet a változónak.'),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.tonalIcon(
+                icon: const Icon(Icons.wifi_find),
+                label: const Text('Kapcsolat kipróbálása'),
+                onPressed: _haBusy ? null : () => _haRun(() => _haTest(app)),
+              ),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.upload),
+                label: const Text('Állások küldése most'),
+                onPressed: _haBusy ? null : () => _haRun(() => _haSend(app)),
+              ),
+            ],
+          ),
+          if (_haBusy) const Padding(padding: EdgeInsets.only(top: 8), child: LinearProgressIndicator()),
+          if (_haResult != null)
+            Padding(padding: const EdgeInsets.only(top: 8), child: Text(_haResult!)),
+          ]),
           _group(Icons.smart_toy_outlined, 'AI és azonosítás', 'Végpontok, prompt, órafelismerés, finomhangolás', [
           const Text(
             'Bármilyen OpenAI-kompatibilis szerver használható (helyi Ollama, LM Studio, '
@@ -727,7 +856,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.info_outline),
             title: const Text('Névjegy'),
-            subtitle: Text('Óraleolvasó $kAppVersion · verzió, frissítés keresése'),
+            subtitle: const Text('Óraleolvasó $kAppVersion · verzió, frissítés keresése'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => Navigator.of(context)
                 .push(MaterialPageRoute<void>(builder: (_) => const AboutScreen())),

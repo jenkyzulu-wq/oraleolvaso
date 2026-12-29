@@ -58,7 +58,7 @@ class BackupService {
   // ------------------------------------------------------------------ mentés
   static Future<File> create(Directory dir, {required bool withImages}) async {
     final now = DateTime.now();
-    final stamp = '${now.year}${_2(now.month)}${_2(now.day)}-${_2(now.hour)}${_2(now.minute)}';
+    final stamp = '${now.year}${_two(now.month)}${_two(now.day)}-${_two(now.hour)}${_two(now.minute)}';
     final file = File(p.join(dir.path, 'oraleolvaso-mentes-$stamp.json'));
     final sink = file.openWrite();
     final digestSink = _DigestSink();
@@ -259,5 +259,5 @@ class BackupService {
     }
   }
 
-  static String _2(int v) => v.toString().padLeft(2, '0');
+  static String _two(int v) => v.toString().padLeft(2, '0');
 }
