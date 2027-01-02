@@ -1,5 +1,9 @@
 # Valtozasok
 
+## v0.7.14 (2027-01-02)
+
+- Új: az LCD (hétszegmenses) kijelzőket saját, betanított neurális hálók olvassák internet nélkül: megkeresik a számjegyeket a fotón (a kijelző kerete, a csillanás és a feliratok nem zavarják), majd felolvassák őket, és a jóváhagyott leolvasásokból tovább tanulnak.
+
 ## v0.7.13 (2026-12-29)
 
 - Javítás: a mentés visszaállításánál és a sablon importálásánál a fájlválasztó bezárása (Mégse) már nem okoz hibát.

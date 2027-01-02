@@ -508,7 +508,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Neurális háló (gördülő számjegyek)'),
+            title: const Text('Neurális háló (gördülő és LCD számjegyek)'),
             subtitle: const Text(
                 'A számjegyekre betanított, beépített háló offline olvas. Az elfogadott leolvasásaidból '
                 'a telefonon tovább tanul. Ha nem biztos, a többi módszer dönt.'),

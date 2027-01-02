@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../db.dart';
 import '../models.dart';
 import 'digit_matcher.dart';
+import 'digit_net_store.dart';
 
 /// Egy tárolt számjegy-minta.
 class DigitSample {
@@ -111,8 +112,10 @@ class DigitStore {
   }
 
   /// A kivágott számsor cellákra vágása (izolátumban).
-  static Future<CellExtract?> cells(Uint8List bytes, Meter meter, {bool preview = false}) =>
-      compute(extractCellsSync, CellArgs(bytes, meter.intDigits + meter.decDigits, preview: preview));
+  /// LCD kijelzőnél a cellák száma a kijelzőn látott számjegyeké.
+  static Future<CellExtract?> cells(Uint8List bytes, Meter meter, {bool preview = false}) => meter.isLcd
+      ? DigitNetStore.lcdCells(bytes, preview: preview)
+      : compute(extractCellsSync, CellArgs(bytes, meter.intDigits + meter.decDigits, preview: preview));
 
   /// A cellák illesztése a tanult mintákkal. Sok cellánál és mintánál a cellákat több
   /// izolátumra (szálra) osztja, majd összefűzi az eredményt a cellák eredeti sorrendjében.

@@ -47,11 +47,23 @@ class LiveSample {
 
   /// A fekete / piros határ helye (a kivágás szélességének aránya), ha szétválasztva olvasott.
   final double? split;
+
+  /// LCD-nél a háló nem biztos az olvasatban (pl. tükröződés takar egy számjegyet).
+  final bool unsure;
   const LiveSample(this.meterId, this.value, this.raw,
-      {this.sharpness, this.brightness, this.blurry = false, this.split, this.fast = false, this.control});
+      {this.sharpness,
+      this.brightness,
+      this.blurry = false,
+      this.split,
+      this.fast = false,
+      this.control,
+      this.unsure = false});
 }
 
 class AppState extends ChangeNotifier with WidgetsBindingObserver {
+  /// LCD élő olvasásánál ennyi háló-bizonyosság kell egy szavazathoz.
+  static const double lcdLiveSure = 0.9;
+
   Settings settings = Settings.defaults();
 
   /// Az újabb kiadás címkéje, ha van (a kezdőlapon jelzi a Névjegy ikon).
@@ -253,7 +265,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     if (!(settings.digitMatcher || settings.digitNet) ||
         meter == null ||
         meter.id == null ||
-        meter.isLcd ||
+        (meter.isLcd && !settings.digitNet) ||
         !r.imageIsCrop ||
         r.matchMethod == 'p1') {
       return 0;
@@ -264,9 +276,18 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     if (bytes == null) return 0;
     // csak akkor tanul, ha a számjegyeket egyenként megtalálta, és a cellák illenek a
     // jóváhagyott értékhez (különben rossz mintát tárolna)
-    final prints = await DigitNetStore.verifiedCells(bytes, [for (final c in digits.split('')) int.parse(c)]);
+    List<Uint8List>? prints;
+    var labels = digits;
+    if (meter.isLcd) {
+      // a kijelző kevesebb jegyet is mutathat a beállítottnál: a címkék ehhez igazodnak
+      final v = await DigitNetStore.verifiedLcd(bytes, digits, meter.decDigits);
+      prints = v?.$1;
+      labels = v?.$2 ?? digits;
+    } else {
+      prints = await DigitNetStore.verifiedCells(bytes, [for (final c in digits.split('')) int.parse(c)]);
+    }
     if (prints == null) return 0;
-    final n = await DigitStore.learn(meter.id!, prints, digits);
+    final n = await DigitStore.learn(meter.id!, prints, labels);
     if (n > 0) notifyListeners();
     return n;
   }
@@ -745,11 +766,17 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         net: settings.digitNet,
         minValue: lastConfirmed(meter.id)?.value,
         maxValue: maxPlausibleValue(meter));
+    // LCD-nél az élő (magától elfogadó) olvasás csak a háló biztos olvasatára hagyatkozik:
+    // a takart vagy tükröződő számjegy különben észrevétlenül rossz értéket adhatna
+    if (meter.isLcd && settings.digitNet && (local.source != 'halo' || (local.confidence ?? 0) < lcdLiveSure)) {
+      return LiveSample(meter.id, null, local.raw, sharpness: sharp, brightness: bright, unsure: true);
+    }
     final fixed = await _applyLearned(meter, local.value, source: local.source);
     final fast = fixed.value != null &&
         (local.source == 'tanult-gyors' || (local.source == 'halo' && (local.confidence ?? 0) >= 0.95));
     Future<double?>? control;
-    if (fast) {
+    // LCD-n az ML Kit nem alkalmas kontrollnak: a hétszegmenses számjegyeket rosszul olvassa
+    if (fast && !meter.isLcd) {
       // az ML Kit csak kontroll: háttérben fut, a kivágást ő törli, ha végzett
       keepCrop = true;
       control = LocalOcr.mlControl(cropFile.path, meter).whenComplete(() {

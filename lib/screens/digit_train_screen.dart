@@ -254,7 +254,12 @@ class _CellsScreenState extends State<_CellsScreen> {
       if (ex == null) throw 'a számsor nem vágható cellákra';
       final s = await DigitStore.samples(m.id!);
       final ms = s.isEmpty ? <CellMatch>[] : await DigitStore.match(ex.prints, s);
-      final known = DigitLearning.digitsOf(m, r.value ?? r.localValue);
+      var known = DigitLearning.digitsOf(m, r.value ?? r.localValue);
+      // az LCD kevesebb jegyet mutathat a beállítottnál: a vezető nullák elhagyhatók
+      if (m.isLcd && known != null && known.length > ex.prints.length) {
+        final extra = known.length - ex.prints.length;
+        known = known.substring(0, extra) == '0' * extra ? known.substring(extra) : null;
+      }
       final labels = <String>[];
       for (var i = 0; i < ex.prints.length; i++) {
         if (known != null && known.length == ex.prints.length) {

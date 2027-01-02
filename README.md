@@ -132,8 +132,8 @@ Minden jóváhagyott mérés után felugrik egy összefoglaló: változás az el
 
 - Az óra típusa **Gáz, Víz vagy Villany**, ettől függetlenül a számlap lehet **gördülő számjegyes** vagy **LCD (hétszegmenses)**. Így LCD-s villanyóra és digitális vízóra is felvehető. Új villanyóránál az alapérték LCD, 6 egész + 2 tizedes számjegy és kWh, ezeket az óra szerkesztésekor át lehet írni.
 - LCD-nél megadható a **leolvasandó regiszter** (pl. `1.8.0`), ha az óra több értéket vált egymás után. A regiszter kódját, a mértékegységet és a tarifajelzést az offline felismerő kiszűri, nem keveri a mérőállásba.
-- **Saját szegmens-olvasó:** LCD-nél a program előbb a hétszegmenses számjegyeket olvassa le (küszöbölés, számjegyekre vágás, szegmensenként dekódolás), az ML Kit csak tartalék. Az olvasat csak akkor fogadható el, ha nem 0, nem sok 8-as, nem kisebb az előző értéknél és nem nagyobb az ésszerű növekedésnél. A fogyasztásjelzőt (kis jel) nem keresi, azt a tartomány-szabály pótolja.
-- Az offline értelmező a tizedespontot is felhasználja. A hétszegmenses számjegyeket az ML Kit gyengébben olvassa, mint a nyomtatott szöveget, ezért LCD-nél gyakrabban kell az AI gomb vagy a kézi javítás.
+- **Saját LCD-olvasó (két betanított háló, internet nélkül):** az első megkeresi a képen a hétszegmenses számjegyeket (a sötét keret, a csillanás, a ház feliratai, a kis regiszterjel és a mértékegység nem zavarja), a második felolvassa őket. A kijelző mutathat kevesebb jegyet a beállítottnál (a vezető helyek nullák). Az olvasat csak akkor fogadható el, ha nem 0, nem sok 8-as, nem kisebb az előző értéknél és nem nagyobb az ésszerű növekedésnél. Élő beolvasásnál csak a háló biztos olvasata számít (ha tükröződés takar egy számjegyet, döntsd meg kicsit a telefont). Ha a hálók nem adnak eredményt, fotónál a régebbi küszöbölős olvasó és az ML Kit a tartalék. A felismerő a jóváhagyott leolvasásokból a telefonon továbbtanul (5 mintától), ugyanúgy, mint a számdobos.
+- A hálók mesterségesen rajzolt kijelzőkön tanultak, és eddig egyetlen valódi óratípus (Sanxing) két fotóján voltak kipróbálva. Más kijelzőnél, erős csillanásnál érdemes az eredményt ellenőrizni.
 - Az LCD-hez külön, szerkeszthető AI prompt tartozik (Beállítások → Prompt), a `{{register}}` helyettesítővel.
 - Az adatbázis v5-re frissül (`display`, `register`), a meglévő órák gördülő számjegyesek maradnak.
 
@@ -303,8 +303,8 @@ Az automatikus keresés legalább 10 különböző 100%-os beállításig folyta
 - Kis, csak számjegyeket ismerő konvolúciós háló (`assets/models/digit_net.bin`, kb. 0,4 MB), tiszta Dart kódban fut, külön szálon, plusz csomag és hálózat nélkül.
 - Menete: a számjegyek megkeresése a kivágott számsoron (`digit_locator.dart`), cellánként felismerés (`digit_net.dart`), majd dekódolás az ésszerű tartományon belül. Ha a leggyengébb dob biztossága 75% alatt van, a tanult sablonok és az ML Kit olvas; ha azok sem adnak eredményt, a háló 35% feletti olvasata marad.
 - Alapból szintetikus (számítógéppel rajzolt) számdobokon tanult. A jóváhagyott leolvasásokból a telefonon az utolsó rétege óránként továbbtanul (legalább 5 minta).
-- Csak gördülő számjegyes órára és kivágott számsorra fut; LCD-nél a szegmens-olvasó dolgozik.
-- Kikapcsolás: Beállítások > Beolvasás > Neurális háló (gördülő számjegyek).
+- Ez a háló a gördülő számjegyes órák kivágott számsorára fut; az LCD-hez külön hálók vannak (lásd Óratípusok).
+- Kikapcsolás: Beállítások > Beolvasás > Neurális háló (gördülő és LCD számjegyek).
 - Újratanítás saját gépen (nem kötelező): `tools/digitnet/README.md`.
 
 ## Kezdőlap

@@ -400,6 +400,11 @@ class LocalOcr {
       bool cropped = true,
       bool net = true}) async {
     if (meter != null && meter.isLcd) {
+      // előbb a betanított hálók (a teljes fotón is működnek), utána a régebbi módszerek
+      if (net) {
+        final lcd = await _readNet(path, meter, minValue, maxValue, trace);
+        if (lcd != null && _lcdUsable(meter, lcd, minValue, maxValue)) return _netResult(meter, lcd);
+      }
       return _readLcd(path, meter, enhance, tuning, trace, minValue, maxValue);
     }
     NetReading? nr;
@@ -425,6 +430,12 @@ class LocalOcr {
 
   /// Ennyi alatt a háló olvasatát nem vesszük figyelembe.
   static const double netUsable = 0.35;
+
+  /// Elég biztos, ésszerű és a tartományba eső LCD-olvasat.
+  static bool _lcdUsable(Meter meter, NetReading nr, double? minValue, double? maxValue) =>
+      nr.confidence >= netUsable &&
+      SegmentReader.plausible(nr.digits) &&
+      inRange(DigitLearning.valueOfDigits(meter, nr.digits), minValue, maxValue);
 
   static Future<NetReading?> _readNet(String path, Meter meter, double? minValue, double? maxValue,
       List<Map<String, dynamic>>? trace) async {
@@ -560,14 +571,15 @@ class LocalOcr {
     final seen = <String>{};
     final tried = <LocalOcrResult>[];
     var done = 0;
-    final useNet = net && cropped && meter != null && !meter.isLcd;
+    // LCD-nél a háló maga keresi meg a számjegyeket, ezért kivágás nélkül is használható
+    final useNet = net && meter != null && (cropped || meter.isLcd);
     final all = plans.length + (useNet ? 1 : 0);
     LocalOcrResult? fromNet;
     if (useNet && cancel?.cancelled != true) {
       onProgress?.call('neurális háló', 0, all, null);
       final nr = await _readNet(path, meter, minValue, maxValue, trace);
       done++;
-      if (nr != null && nr.confidence >= netUsable) {
+      if (nr != null && (meter.isLcd ? _lcdUsable(meter, nr, minValue, maxValue) : nr.confidence >= netUsable)) {
         final r = _netResult(meter, nr);
         fromNet = r;
         // a biztosabb háló-olvasat több szavazatot ér; döntetlennél az első (a háló) nyer
@@ -575,6 +587,10 @@ class LocalOcr {
         tried.addAll(List.filled(votes, r));
       }
       onProgress?.call('neurális háló', done, all, fromNet);
+      // biztos LCD-olvasatnál a többi (LCD-n gyengébb) módszerre nincs szükség
+      if (nr != null && meter.isLcd && nr.confidence >= netSure && _lcdUsable(meter, nr, minValue, maxValue)) {
+        return fromNet!;
+      }
     }
     for (final (name, t, enh, lrn) in plans) {
       final key = '${jsonEncode(t.toJson())}|$enh|$lrn';

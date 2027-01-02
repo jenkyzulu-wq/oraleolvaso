@@ -1,5 +1,1 @@
-- Javítás: a mentés visszaállításánál és a sablon importálásánál a fájlválasztó bezárása (Mégse) már nem okoz hibát.
-- Karbantartás: a fordítási figyelmeztetések javítva (elavult hívások, fölös importok), frissebb kamera plugin (camera 0.12) a jövőbeli Flutter verziókhoz.
-- Változás: tömörebb kezdőlap: a számsor kitölti a kártya szélességét, alatta csak az elmúlt hét napi átlaga és az utolsó változás látszik (a fordulónap és a havi fogyasztás az óra adatlapján maradt).
-- Új: a kártyák, gombok és mezők formája a témától függetlenül választható előnézeti listából (Beállítások > Megjelenés > Forma): Modern, Egyszerű, Domború 3D, Süllyesztett, Csillogó, Agyag, Puha, Üveg, Neon, Minimál, Retró, Neobrutalista, Műszer csavarokkal, Steampunk, Terminál, Tervrajz. A színtémák nem változtak.
-- Új: Home Assistant kapcsolat (Beállítások > Home Assistant: cím és hosszú élettartamú token). Az óránál elég a segéd változó nevét megadni, az app létrehozza (input_number) és minden új jóváhagyott állást elküld; kapcsolat nélkül később pótolja.
+- Új: az LCD (hétszegmenses) kijelzőket saját, betanított neurális hálók olvassák internet nélkül: megkeresik a számjegyeket a fotón (a kijelző kerete, a csillanás és a feliratok nem zavarják), majd felolvassák őket, és a jóváhagyott leolvasásokból tovább tanulnak.

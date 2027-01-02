@@ -371,7 +371,9 @@ class _CameraScreenState extends State<CameraScreen>
       _deleteQuiet(shot.path);
       setState(() {
         _stale = true;
-        _liveText = 'Nem látok számot: menj közelebb, vagy javíts a fényen';
+        _liveText = sample.unsure
+            ? 'LCD: még nem biztos. Dönts kicsit a telefonon, hogy ne tükröződjön a számokon, vagy készíts fotót.'
+            : 'Nem látok számot: menj közelebb, vagy javíts a fényen';
       });
       return;
     }
